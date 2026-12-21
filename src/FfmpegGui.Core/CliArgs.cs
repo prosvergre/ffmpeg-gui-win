@@ -39,7 +39,8 @@ public static class CliArgs
   --run                в окне: сразу начать сжатие
   --mode cpu|gpu|both  движок (both = CPU и GPU параллельно на разных файлах)
   --codec h264|h265    видеокодек
-  --quality N          CRF (CPU) / CQ (GPU), больше = меньше файл. По умолчанию 28
+  --quality N          CRF для CPU, больше = меньше файл. По умолчанию 28
+  --gpu-quality N      CQ для GPU (NVENC), по умолчанию 36
   --preset NAME        пресет CPU: ultrafast … slow … veryslow
   --max-side N         ограничить короткую сторону кадра (1080, 720, …)
   --max-fps N          ограничить частоту кадров
@@ -92,9 +93,10 @@ public static class CliArgs
                                 var c => throw new ArgumentException($"Неизвестный кодек: {c}"),
                             };
                             break;
-                        case "--quality": case "--crf": case "--cq":
+                        case "--quality": case "--crf":
                             s.Quality = Math.Clamp(int.Parse(Value()), 0, 51);
                             break;
+                        case "--gpu-quality": s.GpuQuality = Math.Clamp(int.Parse(Value()), 0, 51); break;
                         case "--preset": s.CpuPreset = Value(); break;
                         case "--max-side": s.MaxShortSide = int.Parse(Value()); break;
                         case "--max-fps": s.MaxFps = int.Parse(Value()); break;

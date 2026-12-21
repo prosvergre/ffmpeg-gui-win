@@ -27,6 +27,13 @@
       </Grid.ColumnDefinitions>
 
       <ListView x:Name="JobList" Grid.Column="0">
+        <ListView.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Сжать выбранные заново" Click="OnRerunSelected"/>
+            <MenuItem Header="Показать результат в папке" Click="OnShowResult"/>
+            <MenuItem Header="Убрать выбранные из списка" Click="OnRemoveSelected"/>
+          </ContextMenu>
+        </ListView.ContextMenu>
         <ListView.View>
           <GridView>
             <GridViewColumn Header="Файл" Width="190" DisplayMemberBinding="{Binding Name}"/>
@@ -63,9 +70,12 @@
             <StackPanel>
               <TextBlock Text="Кодек"/>
               <ComboBox x:Name="CbCodec" Margin="0,2,0,6"/>
-              <TextBlock Text="{Binding Value, ElementName=SlQuality, StringFormat=Качество (CRF/CQ): {0:0}}"/>
+              <TextBlock Text="{Binding Value, ElementName=SlQuality, StringFormat=Качество CPU (CRF): {0:0}}"/>
               <Slider x:Name="SlQuality" Minimum="16" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
               <TextBlock Text="Больше число — меньше файл и ниже качество. 28 — как в CompressO." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
+              <TextBlock Text="{Binding Value, ElementName=SlGpuQuality, StringFormat=Качество GPU (CQ): {0:0}}"/>
+              <Slider x:Name="SlGpuQuality" Minimum="20" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
+              <TextBlock Text="У NVENC шкала другая: для размера как у CPU нужен CQ заметно выше." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
               <TextBlock Text="Пресет CPU (медленнее = меньше файл)"/>
               <ComboBox x:Name="CbPreset" Margin="0,2,0,6"/>
               <TextBlock Text="Ограничить размер кадра"/>

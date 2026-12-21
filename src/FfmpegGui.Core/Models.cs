@@ -16,6 +16,8 @@ public sealed class EncodeSettings
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
     /// <summary>CRF для CPU (x264/x265) или CQ для GPU (NVENC). Больше = меньше файл.</summary>
     public int Quality { get; set; } = 28;
+    /// <summary>CQ для NVENC. Шкала отличается от CRF x264: для сопоставимого размера нужны значения заметно выше.</summary>
+    public int GpuQuality { get; set; } = 36;
     public string CpuPreset { get; set; } = "slow";
     /// <summary>Ограничение короткой стороны кадра (0 = как в оригинале).</summary>
     public int MaxShortSide { get; set; } = 0;

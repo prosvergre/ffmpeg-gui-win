@@ -36,7 +36,7 @@ public static class CommandBuilder
             var enc = s.Codec == VideoCodec.H264 ? "h264_nvenc" : "hevc_nvenc";
             a.AddRange(new[]
             {
-                "-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", q, "-b:v", "0",
+                "-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", s.GpuQuality.ToString(), "-b:v", "0",
                 "-spatial-aq", "1", "-rc-lookahead", "20",
             });
             if (s.Codec == VideoCodec.Hevc) a.AddRange(new[] { "-tag:v", "hvc1" });

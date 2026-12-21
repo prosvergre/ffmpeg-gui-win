@@ -1,5 +1,6 @@
 using System.IO;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Text;
@@ -135,7 +136,13 @@ public partial class MainWindow : Window
                     ShellIntegration.VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)));
                 continue;
             }
-            if (!File.Exists(p) || _jobs.Any(j => string.Equals(j.Path, p, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!File.Exists(p)) continue;
+            var existing = _jobs.FirstOrDefault(j => string.Equals(j.Path, p, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                if (existing.State != JobState.Running && existing.State != JobState.Pending) Reset(existing);
+                continue;
+            }
             var job = new JobItem(p);
             _jobs.Add(job);
             if (_ff != null) _ = ProbeAsync(job);
@@ -197,7 +204,45 @@ public partial class MainWindow : Window
         _debounce.Start();
     }
 
-    async void OnStart(object sender, RoutedEventArgs e) => await RunPendingAsync();
+    static void Reset(JobItem j)
+    {
+        j.State = JobState.Pending;
+        j.Status = "В очереди";
+        j.Percent = 0;
+        j.EtaText = "";
+        j.ResultText = "";
+        j.EngineText = "";
+    }
+
+    async void OnStart(object sender, RoutedEventArgs e)
+    {
+        // Всё уже готово — «Сжать» запускает заново выбранные (или все) файлы с новыми настройками.
+        if (_jobs.Count > 0 && _jobs.All(j => j.State == JobState.Done))
+        {
+            var sel = JobList.SelectedItems.OfType<JobItem>().ToList();
+            foreach (var j in sel.Count > 0 ? sel : _jobs.ToList()) Reset(j);
+        }
+        await RunPendingAsync();
+    }
+
+    async void OnRerunSelected(object sender, RoutedEventArgs e)
+    {
+        foreach (var j in JobList.SelectedItems.OfType<JobItem>().Where(j => j.State != JobState.Running).ToList()) Reset(j);
+        await RunPendingAsync();
+    }
+
+    void OnRemoveSelected(object sender, RoutedEventArgs e)
+    {
+        foreach (var j in JobList.SelectedItems.OfType<JobItem>().Where(j => j.State != JobState.Running).ToList()) _jobs.Remove(j);
+        UpdateOverall();
+    }
+
+    void OnShowResult(object sender, RoutedEventArgs e)
+    {
+        var j = JobList.SelectedItems.OfType<JobItem>().FirstOrDefault(x => x.OutputPath != null && File.Exists(x.OutputPath));
+        if (j != null) Process.Start("explorer.exe", $"/select,\"{j.OutputPath}\"");
+    }
+
 
     void OnCancel(object sender, RoutedEventArgs e) => _cts?.Cancel();
 
@@ -285,6 +330,7 @@ public partial class MainWindow : Window
         RbBoth.IsChecked = _s.Mode == EncodeMode.Both;
         CbCodec.SelectedIndex = _s.Codec == VideoCodec.Hevc ? 1 : 0;
         SlQuality.Value = Math.Clamp(_s.Quality, 16, 40);
+        SlGpuQuality.Value = Math.Clamp(_s.GpuQuality, 20, 51);
         CbPreset.SelectedItem = Presets.Contains(_s.CpuPreset) ? _s.CpuPreset : "slow";
         CbSide.SelectedIndex = Math.Max(0, Array.IndexOf(SideValues, _s.MaxShortSide));
         CbFps.SelectedIndex = Math.Max(0, Array.IndexOf(FpsValues, _s.MaxFps));
@@ -302,6 +348,7 @@ public partial class MainWindow : Window
         _s.Mode = RbGpu.IsChecked == true ? EncodeMode.Gpu : RbBoth.IsChecked == true ? EncodeMode.Both : EncodeMode.Cpu;
         _s.Codec = CbCodec.SelectedIndex == 1 ? VideoCodec.Hevc : VideoCodec.H264;
         _s.Quality = (int)SlQuality.Value;
+        _s.GpuQuality = (int)SlGpuQuality.Value;
         _s.CpuPreset = CbPreset.SelectedItem as string ?? "slow";
         _s.MaxShortSide = SideValues[Math.Max(0, CbSide.SelectedIndex)];
         _s.MaxFps = FpsValues[Math.Max(0, CbFps.SelectedIndex)];
