@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish (self-contained, single file)
+        run: >
+          dotnet publish src/FfmpegGui.App/FfmpegGui.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o out
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/ffmpeg-gui-win | Out-Null
+          Copy-Item out/ffmpeg-gui-win.exe dist/ffmpeg-gui-win/
+          Copy-Item README.md dist/ffmpeg-gui-win/
+          Compress-Archive -Path dist/ffmpeg-gui-win -DestinationPath ffmpeg-gui-win-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-gui-win-win-x64
+          path: ffmpeg-gui-win-win-x64.zip
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ffmpeg-gui-win-win-x64.zip
