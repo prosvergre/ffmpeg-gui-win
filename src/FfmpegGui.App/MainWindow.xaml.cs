@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     static readonly int[] SideValues = { 0, 1080, 720, 480, 360 };
     static readonly string[] FpsNames = { "Как в оригинале", "не более 60", "не более 30", "не более 24" };
     static readonly int[] FpsValues = { 0, 60, 30, 24 };
+    static readonly string[] DenoiseNames = { "Выкл", "Слабое", "Среднее", "Сильное" };
     static readonly string[] AudioNames = { "AAC 96 кбит/с", "AAC 128 кбит/с", "AAC 160 кбит/с", "Копировать без изменений", "Убрать звук" };
 
     readonly ObservableCollection<JobItem> _jobs = new();
@@ -324,6 +325,7 @@ public partial class MainWindow : Window
         CbSide.ItemsSource = SideNames;
         CbFps.ItemsSource = FpsNames;
         CbAudio.ItemsSource = AudioNames;
+        CbDenoise.ItemsSource = DenoiseNames;
 
         RbCpu.IsChecked = _s.Mode == EncodeMode.Cpu;
         RbGpu.IsChecked = _s.Mode == EncodeMode.Gpu;
@@ -335,7 +337,21 @@ public partial class MainWindow : Window
         CbSide.SelectedIndex = Math.Max(0, Array.IndexOf(SideValues, _s.MaxShortSide));
         CbFps.SelectedIndex = Math.Max(0, Array.IndexOf(FpsValues, _s.MaxFps));
         CbAudio.SelectedIndex = _s.Audio == AudioMode.None ? 4 : _s.Audio == AudioMode.Copy ? 3 : _s.AudioKbps <= 96 ? 0 : _s.AudioKbps >= 160 ? 2 : 1;
-        ChkStrip.IsChecked = _s.StripMetadata;
+        CbDenoise.SelectedIndex = (int)_s.Denoise;
+        ChkNameDate.IsChecked = _s.NameDate;
+        ChkNameCoords.IsChecked = _s.NameCoords;
+        ChkNameGeo.IsChecked = _s.NameGeo;
+        ChkNameRes.IsChecked = _s.NameResolution;
+        ChkNameCodec.IsChecked = _s.NameCodec;
+        ChkNameBitrate.IsChecked = _s.NameBitrate;
+        ChkNameParams.IsChecked = _s.NameParams;
+        ChkStrip.IsChecked = _s.StripEnabled;
+        ChkStripLoc.IsChecked = _s.StripLocation;
+        ChkStripDates.IsChecked = _s.StripDates;
+        ChkStripDevice.IsChecked = _s.StripDevice;
+        ChkStripOther.IsChecked = _s.StripOther;
+        ChkStripTracks.IsChecked = _s.StripStreamTags;
+        ChkStripChapters.IsChecked = _s.StripChapters;
         ChkBeside.IsChecked = _s.SaveBesideOriginal;
         TbFolder.Text = _s.OutputFolder;
         TbSuffix.Text = _s.Suffix;
@@ -360,7 +376,21 @@ public partial class MainWindow : Window
             case 4: _s.Audio = AudioMode.None; break;
             default: _s.Audio = AudioMode.Aac; _s.AudioKbps = 128; break;
         }
-        _s.StripMetadata = ChkStrip.IsChecked == true;
+        _s.Denoise = (DenoiseLevel)Math.Max(0, CbDenoise.SelectedIndex);
+        _s.NameDate = ChkNameDate.IsChecked == true;
+        _s.NameCoords = ChkNameCoords.IsChecked == true;
+        _s.NameGeo = ChkNameGeo.IsChecked == true;
+        _s.NameResolution = ChkNameRes.IsChecked == true;
+        _s.NameCodec = ChkNameCodec.IsChecked == true;
+        _s.NameBitrate = ChkNameBitrate.IsChecked == true;
+        _s.NameParams = ChkNameParams.IsChecked == true;
+        _s.StripEnabled = ChkStrip.IsChecked == true;
+        _s.StripLocation = ChkStripLoc.IsChecked == true;
+        _s.StripDates = ChkStripDates.IsChecked == true;
+        _s.StripDevice = ChkStripDevice.IsChecked == true;
+        _s.StripOther = ChkStripOther.IsChecked == true;
+        _s.StripStreamTags = ChkStripTracks.IsChecked == true;
+        _s.StripChapters = ChkStripChapters.IsChecked == true;
         _s.SaveBesideOriginal = ChkBeside.IsChecked == true;
         _s.OutputFolder = TbFolder.Text.Trim();
         _s.Suffix = TbSuffix.Text;

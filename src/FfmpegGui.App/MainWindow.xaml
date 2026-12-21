@@ -75,21 +75,26 @@
               <TextBlock Text="Больше число — меньше файл и ниже качество. 28 — как в CompressO." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
               <TextBlock Text="{Binding Value, ElementName=SlGpuQuality, StringFormat=Качество GPU (CQ): {0:0}}"/>
               <Slider x:Name="SlGpuQuality" Minimum="20" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
-              <TextBlock Text="У NVENC шкала другая: для размера как у CPU нужен CQ заметно выше." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
+              <TextBlock Text="У NVENC шкала другая: для размера как у CPU нужен CQ заметно выше." TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
+            </StackPanel>
+          </GroupBox>
+
+          <Expander Header="Дополнительно: пресет, размер, fps, шумоподавление, звук" Margin="0,4,0,0" IsExpanded="False">
+            <StackPanel Margin="8,6,0,6">
               <TextBlock Text="Пресет CPU (медленнее = меньше файл)"/>
               <ComboBox x:Name="CbPreset" Margin="0,2,0,6"/>
               <TextBlock Text="Ограничить размер кадра"/>
               <ComboBox x:Name="CbSide" Margin="0,2,0,6"/>
               <TextBlock Text="Частота кадров"/>
-              <ComboBox x:Name="CbFps" Margin="0,2,0,0"/>
+              <ComboBox x:Name="CbFps" Margin="0,2,0,6"/>
+              <TextBlock Text="Шумоподавление (hqdn3d)"/>
+              <ComboBox x:Name="CbDenoise" Margin="0,2,0,6"/>
+              <TextBlock Text="Звук"/>
+              <ComboBox x:Name="CbAudio" Margin="0,2,0,0"/>
             </StackPanel>
-          </GroupBox>
+          </Expander>
 
-          <GroupBox Header="Звук" Padding="6">
-            <ComboBox x:Name="CbAudio"/>
-          </GroupBox>
-
-          <GroupBox Header="Результат" Padding="6">
+          <GroupBox Header="Результат" Padding="6" Margin="0,4,0,0">
             <StackPanel>
               <CheckBox x:Name="ChkBeside" Content="Сохранить рядом с оригиналом" Checked="OnBesideChanged" Unchecked="OnBesideChanged"/>
               <DockPanel Margin="0,6,0,0">
@@ -101,18 +106,45 @@
                 <TextBox x:Name="TbSuffix"/>
               </DockPanel>
               <CheckBox x:Name="ChkShift" Content="Даты файла = оригинал + 1 секунда" Margin="0,6,0,0"/>
-              <CheckBox x:Name="ChkStrip" Content="Удалить метаданные (в т.ч. GPS)" Margin="0,3,0,0"/>
             </StackPanel>
           </GroupBox>
 
-          <GroupBox Header="Интеграция с Windows" Padding="6">
-            <UniformGrid Columns="2">
+          <Expander Header="Добавить к имени файла" Margin="0,4,0,0" IsExpanded="False">
+            <StackPanel Margin="8,6,0,6">
+              <CheckBox x:Name="ChkNameDate" Content="Дата и время съёмки" Margin="0,0,0,3"/>
+              <CheckBox x:Name="ChkNameCoords" Content="Координаты (если есть в видео)" Margin="0,0,0,3"/>
+              <CheckBox x:Name="ChkNameGeo" Margin="0,0,0,3">
+                <TextBlock TextWrapping="Wrap" Text="Название места по координатам (нужен интернет: координаты отправляются в OpenStreetMap)"/>
+              </CheckBox>
+              <CheckBox x:Name="ChkNameRes" Content="Разрешение (ширина x высота)" Margin="0,0,0,3"/>
+              <CheckBox x:Name="ChkNameCodec" Content="Кодек" Margin="0,0,0,3"/>
+              <CheckBox x:Name="ChkNameBitrate" Content="Битрейт результата" Margin="0,0,0,3"/>
+              <CheckBox x:Name="ChkNameParams" Content="Параметры сжатия (движок, качество, шумоподавление)"/>
+            </StackPanel>
+          </Expander>
+
+          <Expander Header="Удаление данных из видео" Margin="0,4,0,0" IsExpanded="False">
+            <StackPanel Margin="8,6,0,6">
+              <CheckBox x:Name="ChkStrip" Content="Удалять выбранные данные" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <StackPanel Margin="16,0,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkStrip}">
+                <CheckBox x:Name="ChkStripLoc" Content="Геолокация (GPS)" Margin="0,0,0,3"/>
+                <CheckBox x:Name="ChkStripDates" Content="Дата и время создания" Margin="0,0,0,3"/>
+                <CheckBox x:Name="ChkStripDevice" Content="Устройство и ПО (производитель, версия Android…)" Margin="0,0,0,3"/>
+                <CheckBox x:Name="ChkStripOther" Content="Прочие теги контейнера" Margin="0,0,0,3"/>
+                <CheckBox x:Name="ChkStripTracks" Content="Метаданные дорожек (название, язык)" Margin="0,0,0,3"/>
+                <CheckBox x:Name="ChkStripChapters" Content="Главы"/>
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
+          <Expander Header="Интеграция с Windows" Margin="0,4,0,0" IsExpanded="False">
+            <UniformGrid Columns="2" Margin="8,6,0,6">
               <Button Content="В контекстное меню" Margin="0,0,3,3" Padding="4" Click="OnRegister"/>
               <Button Content="Убрать из меню" Margin="3,0,0,3" Padding="4" Click="OnUnregister"/>
               <Button Content="В «Отправить»" Margin="0,0,3,0" Padding="4" Click="OnSendToAdd"/>
               <Button Content="Убрать из «Отправить»" Margin="3,0,0,0" Padding="4" Click="OnSendToRemove"/>
             </UniformGrid>
-          </GroupBox>
+          </Expander>
         </StackPanel>
       </ScrollViewer>
     </Grid>

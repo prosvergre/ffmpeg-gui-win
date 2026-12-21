@@ -45,7 +45,10 @@ public static class CliArgs
   --max-side N         ограничить короткую сторону кадра (1080, 720, …)
   --max-fps N          ограничить частоту кадров
   --audio 128|copy|none  звук: AAC N кбит/с, копировать или убрать
-  --strip-metadata     удалить метаданные (в т.ч. GPS)
+  --denoise off|light|medium|strong  шумоподавление (hqdn3d)
+  --name список        добавить к имени: date,coords,geo,res,codec,bitrate,params (через запятую)
+  --strip список       удалить данные: all или gps,dates,device,other,tracks,chapters
+  --strip-metadata     то же, что --strip all
   --out ПАПКА          сохранять в указанную папку
   --beside             сохранять рядом с оригиналом
   --suffix TEXT        суффикс имени результата (по умолчанию _compressed)
@@ -54,6 +57,46 @@ public static class CliArgs
 Примечание: exe — оконное приложение, поэтому в cmd используйте  start /wait ffmpeg-gui-win.exe ... --cli
 или запускайте из PowerShell:  Start-Process -Wait -NoNewWindow ...
 ";
+
+    static void SetStrip(EncodeSettings s, string list)
+    {
+        s.StripEnabled = true;
+        var all = list.Trim().ToLowerInvariant() == "all";
+        s.StripLocation = s.StripDates = s.StripDevice = s.StripOther = s.StripStreamTags = s.StripChapters = all;
+        if (all) return;
+        foreach (var it in list.ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (it)
+            {
+                case "gps": case "location": s.StripLocation = true; break;
+                case "dates": case "date": s.StripDates = true; break;
+                case "device": s.StripDevice = true; break;
+                case "other": s.StripOther = true; break;
+                case "tracks": s.StripStreamTags = true; break;
+                case "chapters": s.StripChapters = true; break;
+                default: throw new ArgumentException($"Неизвестный пункт --strip: {it}");
+            }
+        }
+    }
+
+    static void SetName(EncodeSettings s, string list)
+    {
+        s.NameDate = s.NameCoords = s.NameGeo = s.NameResolution = s.NameCodec = s.NameBitrate = s.NameParams = false;
+        foreach (var it in list.ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (it)
+            {
+                case "date": s.NameDate = true; break;
+                case "coords": s.NameCoords = true; break;
+                case "geo": s.NameGeo = true; break;
+                case "res": case "resolution": s.NameResolution = true; break;
+                case "codec": s.NameCodec = true; break;
+                case "bitrate": s.NameBitrate = true; break;
+                case "params": s.NameParams = true; break;
+                default: throw new ArgumentException($"Неизвестный пункт --name: {it}");
+            }
+        }
+    }
 
     public static CliOptions Parse(string[] args, EncodeSettings settings)
     {
@@ -106,7 +149,19 @@ public static class CliArgs
                             else if (av == "none") s.Audio = AudioMode.None;
                             else { s.Audio = AudioMode.Aac; s.AudioKbps = int.Parse(av); }
                             break;
-                        case "--strip-metadata": s.StripMetadata = true; break;
+                        case "--strip-metadata": SetStrip(s, "all"); break;
+                        case "--strip": SetStrip(s, Value()); break;
+                        case "--name": SetName(s, Value()); break;
+                        case "--denoise":
+                            s.Denoise = Value().ToLowerInvariant() switch
+                            {
+                                "off" => DenoiseLevel.Off,
+                                "light" => DenoiseLevel.Light,
+                                "medium" => DenoiseLevel.Medium,
+                                "strong" => DenoiseLevel.Strong,
+                                var d => throw new ArgumentException($"Неизвестный уровень шумоподавления: {d}"),
+                            };
+                            break;
                         case "--out": s.OutputFolder = Path.GetFullPath(Value()); s.SaveBesideOriginal = false; break;
                         case "--beside": s.SaveBesideOriginal = true; break;
                         case "--suffix": s.Suffix = Value(); break;

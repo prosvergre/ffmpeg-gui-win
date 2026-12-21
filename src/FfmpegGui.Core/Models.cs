@@ -8,13 +8,14 @@ public enum VideoCodec { H264, Hevc }
 public enum AudioMode { Aac, Copy, None }
 public enum Engine { Cpu, Gpu }
 public enum JobState { Pending, Running, Done, Failed, Cancelled }
+public enum DenoiseLevel { Off, Light, Medium, Strong }
 
 /// <summary>Все настройки сжатия. Сохраняются в settings.json рядом с программой.</summary>
 public sealed class EncodeSettings
 {
     public EncodeMode Mode { get; set; } = EncodeMode.Cpu;
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
-    /// <summary>CRF для CPU (x264/x265) или CQ для GPU (NVENC). Больше = меньше файл.</summary>
+    /// <summary>CRF для CPU (x264/x265). Больше = меньше файл.</summary>
     public int Quality { get; set; } = 28;
     /// <summary>CQ для NVENC. Шкала отличается от CRF x264: для сопоставимого размера нужны значения заметно выше.</summary>
     public int GpuQuality { get; set; } = 36;
@@ -23,19 +24,39 @@ public sealed class EncodeSettings
     public int MaxShortSide { get; set; } = 0;
     /// <summary>Ограничение fps (0 = как в оригинале).</summary>
     public int MaxFps { get; set; } = 0;
+    public DenoiseLevel Denoise { get; set; } = DenoiseLevel.Off;
     public AudioMode Audio { get; set; } = AudioMode.Aac;
     public int AudioKbps { get; set; } = 128;
-    public bool StripMetadata { get; set; } = false;
     public bool SaveBesideOriginal { get; set; } = true;
     public string OutputFolder { get; set; } = "";
     public string Suffix { get; set; } = "_compressed";
     /// <summary>Даты создания/изменения результата = оригинал + 1 секунда.</summary>
     public bool ShiftFileTimes { get; set; } = true;
+
+    // Что добавлять к имени результата
+    public bool NameDate { get; set; }
+    public bool NameCoords { get; set; }
+    public bool NameGeo { get; set; }
+    public bool NameResolution { get; set; }
+    public bool NameCodec { get; set; }
+    public bool NameBitrate { get; set; }
+    public bool NameParams { get; set; }
+
+    // Удаление данных из контейнера (по умолчанию выключено)
+    public bool StripEnabled { get; set; }
+    public bool StripLocation { get; set; } = true;
+    public bool StripDates { get; set; }
+    public bool StripDevice { get; set; }
+    public bool StripOther { get; set; }
+    public bool StripStreamTags { get; set; }
+    public bool StripChapters { get; set; }
 }
 
 public sealed record MediaInfo(
     string Path, double DurationSec, int Width, int Height, int Rotation,
-    double Fps, string CodecName, string PixFmt, long VideoBitrate, bool HasAudio, long SizeBytes)
+    double Fps, string CodecName, string PixFmt, long VideoBitrate, bool HasAudio, long SizeBytes,
+    DateTime? CreationUtc = null, double? Latitude = null, double? Longitude = null,
+    IReadOnlyList<string>? GlobalTags = null, IReadOnlyList<string>? VideoTags = null, IReadOnlyList<string>? AudioTags = null)
 {
     public bool Swapped => Math.Abs(Rotation) % 180 == 90;
     public int DisplayWidth => Swapped ? Height : Width;

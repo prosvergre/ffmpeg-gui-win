@@ -10,10 +10,17 @@ public static class CommandBuilder
             "-hide_banner", "-nostdin", "-v", "error", "-progress", "pipe:1", "-nostats", "-y",
             "-i", input, "-map", "0:v:0", "-map", "0:a?",
         };
-        var q = s.Quality.ToString();
 
         // Видеофильтры. Поворот по display matrix ffmpeg применяет сам перед этой цепочкой.
         var vf = new List<string>();
+        var dn = s.Denoise switch
+        {
+            DenoiseLevel.Light => "hqdn3d=2:1.5:3:2.25",
+            DenoiseLevel.Medium => "hqdn3d=4:3:6:4.5",
+            DenoiseLevel.Strong => "hqdn3d=7:5:11:8",
+            _ => null,
+        };
+        if (dn != null) vf.Add(dn); // шумоподавление на полном разрешении, до масштабирования
         if (s.MaxShortSide > 0)
         {
             var n = s.MaxShortSide;
@@ -26,6 +33,7 @@ public static class CommandBuilder
 
         if (engine == Engine.Cpu)
         {
+            var q = s.Quality.ToString();
             if (s.Codec == VideoCodec.H264)
                 a.AddRange(new[] { "-c:v", "libx264", "-preset", s.CpuPreset, "-crf", q });
             else
@@ -50,10 +58,55 @@ public static class CommandBuilder
             default: a.AddRange(new[] { "-c:a", "aac", "-b:a", $"{s.AudioKbps}k" }); break;
         }
 
-        if (s.StripMetadata) a.AddRange(new[] { "-map_metadata", "-1", "-map_chapters", "-1" });
-        else a.AddRange(new[] { "-map_metadata", "0" });
+        AddMetadata(a, info, s);
 
         a.AddRange(new[] { "-movflags", "+faststart", "-f", "mp4", output });
         return a;
+    }
+
+    static void AddMetadata(List<string> a, MediaInfo info, EncodeSettings s)
+    {
+        if (!s.StripEnabled)
+        {
+            a.AddRange(new[] { "-map_metadata", "0" });
+            return;
+        }
+
+        var all = s.StripLocation && s.StripDates && s.StripDevice && s.StripOther && s.StripStreamTags;
+        if (all)
+        {
+            a.AddRange(new[] { "-map_metadata", "-1" });
+        }
+        else
+        {
+            a.AddRange(new[] { "-map_metadata", "0" });
+            RemoveKeys(a, "-metadata", info.GlobalTags, s, false);
+        }
+        RemoveKeys(a, "-metadata:s:v:0", info.VideoTags, s, true);
+        RemoveKeys(a, "-metadata:s:a:0", info.AudioTags, s, true);
+
+        if (s.StripChapters) a.AddRange(new[] { "-map_chapters", "-1" });
+        // без bitexact muxer подставит тег encoder=Lavf… и «текущую» дату создания
+        if (s.StripDates || s.StripDevice) a.AddRange(new[] { "-fflags", "+bitexact" });
+    }
+
+    static bool Selected(TagCategory c, EncodeSettings s, bool streamLevel) => c switch
+    {
+        TagCategory.Location => s.StripLocation,
+        TagCategory.Date => s.StripDates,
+        TagCategory.Device => s.StripDevice,
+        TagCategory.Other => streamLevel ? s.StripStreamTags : s.StripOther,
+        _ => false,
+    };
+
+    static void RemoveKeys(List<string> a, string option, IReadOnlyList<string>? keys, EncodeSettings s, bool streamLevel)
+    {
+        if (keys == null) return;
+        foreach (var k in keys)
+        {
+            if (!Selected(MetadataTags.Classify(k), s, streamLevel)) continue;
+            a.Add(option);
+            a.Add(k + "="); // пустое значение удаляет тег
+        }
     }
 }

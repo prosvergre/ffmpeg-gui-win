@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FfmpegGui.Core;
 
@@ -18,19 +19,42 @@ public static class Probe
         JsonElement video = default;
         var haveVideo = false;
         var hasAudio = false;
+        List<string>? audioTags = null;
         foreach (var s in streams.EnumerateArray())
         {
             var type = Str(s, "codec_type");
             if (type == "video" && !haveVideo && !IsCover(s)) { video = s; haveVideo = true; }
-            else if (type == "audio") hasAudio = true;
+            else if (type == "audio" && !hasAudio) { hasAudio = true; audioTags = TagKeys(s); }
         }
         if (!haveVideo) return null;
 
         double duration = 0;
         long size = 0;
         long formatBitrate = 0;
+        List<string>? globalTags = null;
+        DateTime? creation = null;
+        double? lat = null, lon = null;
         if (root.TryGetProperty("format", out var fmt))
         {
+            globalTags = TagKeys(fmt);
+            if (fmt.TryGetProperty("tags", out var ftags) && ftags.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var t in ftags.EnumerateObject())
+                {
+                    var key = t.Name.ToLowerInvariant();
+                    var val = t.Value.ValueKind == JsonValueKind.String ? t.Value.GetString() ?? "" : "";
+                    if (key == "creation_time") creation = ParseTime(val);
+                    else if (lat == null && (key.Contains("location") || key.Contains("iso6709")))
+                    {
+                        var m = Regex.Match(val, @"^\s*([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)");
+                        if (m.Success)
+                        {
+                            lat = Dbl(m.Groups[1].Value);
+                            lon = Dbl(m.Groups[2].Value);
+                        }
+                    }
+                }
+            }
             duration = Dbl(Str(fmt, "duration"));
             long.TryParse(Str(fmt, "size"), out size);
             long.TryParse(Str(fmt, "bit_rate"), out formatBitrate);
@@ -58,9 +82,20 @@ public static class Probe
             rotation = rot;
         }
 
+        if (creation == null && video.TryGetProperty("tags", out var vt)) creation = ParseTime(Str(vt, "creation_time"));
+
         return new MediaInfo(file, duration, width, height, rotation, fps,
-            Str(video, "codec_name"), Str(video, "pix_fmt"), vbr, hasAudio, size);
+            Str(video, "codec_name"), Str(video, "pix_fmt"), vbr, hasAudio, size,
+            creation, lat, lon, globalTags, TagKeys(video), audioTags);
     }
+
+    static List<string> TagKeys(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty("tags", out var t) && t.ValueKind == JsonValueKind.Object
+            ? t.EnumerateObject().Select(p => p.Name).ToList()
+            : new List<string>();
+
+    static DateTime? ParseTime(string s) =>
+        DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : null;
 
     static bool IsCover(JsonElement stream) =>
         stream.TryGetProperty("disposition", out var d) &&

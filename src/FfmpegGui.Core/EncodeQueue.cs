@@ -67,11 +67,11 @@ public static class EncodeQueue
                 return;
             }
 
-            var outPath = OutputPaths.Make(job.Path, s);
-            job.OutputPath = outPath;
+            var geo = await OutputNaming.ResolveGeoAsync(info, s, ct);
+            var part = OutputNaming.PartPath(job.Path, s);
             job.Status = "Сжатие…";
 
-            var r = await Encoder.RunAsync(ff.Ffmpeg, info, outPath, s, engine, p =>
+            var r = await Encoder.RunAsync(ff.Ffmpeg, info, part, s, engine, p =>
             {
                 job.Percent = p.Percent;
                 job.EtaText = p.Eta is { } e ? "≈ " + Format.Duration(e) : "";
@@ -79,6 +79,7 @@ public static class EncodeQueue
 
             if (r.Success)
             {
+                job.OutputPath = OutputNaming.Finalize(part, info, s, engine, r.OutputSize, geo);
                 var delta = info.SizeBytes > 0 ? 100.0 * r.OutputSize / info.SizeBytes - 100 : 0;
                 job.Percent = 100;
                 job.EtaText = "";

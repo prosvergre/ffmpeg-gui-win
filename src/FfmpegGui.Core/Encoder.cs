@@ -14,31 +14,14 @@ public sealed class EncodeResult
     public long OutputSize { get; init; }
 }
 
-public static class OutputPaths
-{
-    public static string Make(string input, EncodeSettings s)
-    {
-        var dir = s.SaveBesideOriginal || string.IsNullOrWhiteSpace(s.OutputFolder)
-            ? Path.GetDirectoryName(input)!
-            : s.OutputFolder;
-        Directory.CreateDirectory(dir);
-        var name = Path.GetFileNameWithoutExtension(input) + s.Suffix;
-        var path = Path.Combine(dir, name + ".mp4");
-        var i = 2;
-        while (File.Exists(path) || File.Exists(path + ".part"))
-            path = Path.Combine(dir, $"{name} ({i++}).mp4");
-        return path;
-    }
-}
-
 public static class Encoder
 {
+    /// <summary>Кодирует во временный файл partPath. Итоговое имя и даты выставляет OutputNaming.Finalize.</summary>
     public static async Task<EncodeResult> RunAsync(
-        string ffmpeg, MediaInfo info, string outputPath, EncodeSettings s, Engine engine,
+        string ffmpeg, MediaInfo info, string partPath, EncodeSettings s, Engine engine,
         Action<JobProgress>? onProgress, CancellationToken ct)
     {
-        var part = outputPath + ".part";
-        var args = CommandBuilder.Build(info.Path, part, info, s, engine);
+        var args = CommandBuilder.Build(info.Path, partPath, info, s, engine);
         using var p = new Process { StartInfo = ProcessUtil.CreateStartInfo(ffmpeg, args) };
 
         var err = new StringBuilder();
@@ -88,36 +71,20 @@ public static class Encoder
 
         if (ct.IsCancellationRequested)
         {
-            TryDelete(part);
+            TryDelete(partPath);
             return new EncodeResult { Cancelled = true };
         }
 
-        if (p.ExitCode != 0 || !File.Exists(part))
+        if (p.ExitCode != 0 || !File.Exists(partPath))
         {
-            TryDelete(part);
+            TryDelete(partPath);
             string text;
             lock (err) text = err.ToString();
             var tail = string.Join("\n", text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(6));
             return new EncodeResult { Error = $"ffmpeg завершился с кодом {p.ExitCode}\n{tail}" };
         }
 
-        File.Move(part, outputPath, false);
-
-        if (s.ShiftFileTimes)
-        {
-            try
-            {
-                var one = TimeSpan.FromSeconds(1);
-                var created = File.GetCreationTimeUtc(info.Path) + one;
-                var written = File.GetLastWriteTimeUtc(info.Path) + one;
-                File.SetCreationTimeUtc(outputPath, created);
-                File.SetLastWriteTimeUtc(outputPath, written);
-                File.SetLastAccessTimeUtc(outputPath, written);
-            }
-            catch { }
-        }
-
-        return new EncodeResult { Success = true, OutputSize = new FileInfo(outputPath).Length };
+        return new EncodeResult { Success = true, OutputSize = new FileInfo(partPath).Length };
     }
 
     static void TryDelete(string path)
