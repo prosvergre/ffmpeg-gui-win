@@ -64,11 +64,9 @@ public partial class MainWindow : Window
             if (_ff == null)
             {
                 FfmpegText.Text = "ffmpeg не найден. Нажмите «Скачать ffmpeg» — он будет сохранён рядом с программой.";
-                BtnDownload.Visibility = Visibility.Visible;
                 GpuText.Text = "";
                 return;
             }
-            BtnDownload.Visibility = Visibility.Collapsed;
             var ver = await ProcessUtil.RunAsync(_ff.Ffmpeg, new[] { "-version" }, TimeSpan.FromSeconds(15));
             var first = ver.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "ffmpeg";
             FfmpegText.Text = $"{first}  —  {_ff.Source}";
@@ -77,7 +75,10 @@ public partial class MainWindow : Window
             _gpu = await GpuDetector.DetectAsync(_ff.Ffmpeg);
             GpuText.Text = _gpu.Any
                 ? $"GPU ({_gpu.Message}): H.264 {(_gpu.H264 ? "✓" : "✗")}, H.265 {(_gpu.Hevc ? "✓" : "✗")}"
-                : $"GPU-кодирование недоступно: {_gpu.Message}";
+                : $"GPU-кодирование недоступно: {_gpu.Message}" +
+                  (_gpu.Details.Contains("nvenc API version", StringComparison.OrdinalIgnoreCase)
+                      ? "\nДрайвер NVIDIA старше, чем требует эта сборка ffmpeg. Нажмите «Скачать ffmpeg…»: стабильная сборка лежит рядом с программой и используется вместо ffmpeg из PATH."
+                      : "");
             RbGpu.IsEnabled = RbBoth.IsEnabled = _gpu.Any;
             if (!_gpu.Any && !RbCpu.IsChecked.GetValueOrDefault()) RbCpu.IsChecked = true;
 
@@ -89,8 +90,22 @@ public partial class MainWindow : Window
         }
     }
 
+    void OnCopyDiag(object sender, RoutedEventArgs e)
+    {
+        var text = $"{FfmpegText.Text}\n{GpuText.Text}\n\n{_gpu.Details}";
+        try { Clipboard.SetText(text); MessageBox.Show(this, "Диагностика скопирована в буфер обмена.", Title); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, Title); }
+    }
+
     async void OnDownloadFfmpeg(object sender, RoutedEventArgs e)
     {
+        if (_ff != null)
+        {
+            var r = MessageBox.Show(this,
+                "Скачать стабильную сборку ffmpeg в папку «ffmpeg» рядом с программой?\nОна будет использоваться вместо найденной сейчас:\n" + _ff.Source,
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+        }
         BtnDownload.IsEnabled = false;
         try
         {

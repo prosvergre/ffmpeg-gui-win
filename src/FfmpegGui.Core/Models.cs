@@ -46,10 +46,10 @@ public sealed record MediaInfo(
 
 public sealed record FfmpegPaths(string Ffmpeg, string Ffprobe, string Source);
 
-public sealed record GpuInfo(bool H264, bool Hevc, string Message)
+public sealed record GpuInfo(bool H264, bool Hevc, string Message, string Details = "")
 {
     public bool Any => H264 || Hevc;
-    public static GpuInfo None(string message) => new(false, false, message);
+    public static GpuInfo None(string message, string details = "") => new(false, false, message, details);
 }
 
 public sealed class JobItem : INotifyPropertyChanged

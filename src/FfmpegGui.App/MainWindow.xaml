@@ -13,10 +13,11 @@
 
     <StackPanel Grid.Row="0" Margin="0,0,0,8">
       <DockPanel>
-        <Button x:Name="BtnDownload" DockPanel.Dock="Right" Content="Скачать ffmpeg" Padding="10,2" Visibility="Collapsed" Click="OnDownloadFfmpeg"/>
+        <Button x:Name="BtnDownload" DockPanel.Dock="Right" Content="Скачать ffmpeg…" Padding="10,2" Click="OnDownloadFfmpeg"/>
+        <Button x:Name="BtnDiag" DockPanel.Dock="Right" Content="Копировать диагностику" Padding="10,2" Margin="0,0,6,0" Click="OnCopyDiag"/>
         <TextBlock x:Name="FfmpegText" Text="ffmpeg: поиск…" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
-      <TextBlock x:Name="GpuText" Margin="0,2,0,0" Foreground="Gray"/>
+      <TextBlock x:Name="GpuText" Margin="0,2,0,0" Foreground="Gray" TextWrapping="Wrap"/>
     </StackPanel>
 
     <Grid Grid.Row="1">
