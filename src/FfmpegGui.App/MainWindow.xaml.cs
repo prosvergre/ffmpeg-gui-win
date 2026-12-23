@@ -381,7 +381,7 @@ public partial class MainWindow : Window
         OnBesideChanged(this, new RoutedEventArgs());
         _uiReady = true;
         OnOperationChanged(this, new RoutedEventArgs());
-        OnVolModeChanged(this, new SelectionChangedEventArgs(Selector.SelectionChangedEvent, Array.Empty<object>(), Array.Empty<object>()));
+        UpdateVolPanel();
     }
 
     Operation CurrentOperation() =>
@@ -411,7 +411,9 @@ public partial class MainWindow : Window
         BtnStart.Content = op == Operation.Compress ? "Сжать" : op == Operation.StripOnly ? "Удалить данные" : "Изменить звук";
     }
 
-    void OnVolModeChanged(object sender, SelectionChangedEventArgs e)
+    void OnVolModeChanged(object sender, SelectionChangedEventArgs e) => UpdateVolPanel();
+
+    void UpdateVolPanel()
     {
         if (PanVolGain == null) return;
         PanVolGain.Visibility = CbVolMode.SelectedIndex <= 0 ? Visibility.Visible : Visibility.Collapsed;
