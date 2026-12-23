@@ -111,7 +111,7 @@
               <TextBlock x:Name="LblVolMode" Text="Что сделать со звуком"/>
               <ComboBox x:Name="CbVolMode" Margin="0,2,0,6" SelectionChanged="OnVolModeChanged"/>
               <StackPanel x:Name="PanVolGain">
-                <TextBlock x:Name="LblVolume" Text="{Binding Value, ElementName=SlVolume, StringFormat=Громкость: {0:0}% (100% = как в оригинале)}"/>
+                <TextBlock x:Name="LblVolume" Text="{Binding Value, ElementName=SlVolume, StringFormat='Громкость: {0:0}% (100% — как в оригинале)'}"/>
                 <Slider x:Name="SlVolume" Minimum="10" Maximum="500" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
                 <TextBlock Text="Больше 100% — громче, меньше — тише. При усилении включается ограничитель пиков." TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
               </StackPanel>
