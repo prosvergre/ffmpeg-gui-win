@@ -59,6 +59,18 @@
 
       <ScrollViewer Grid.Column="1" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="SettingsPanel">
+          <GroupBox x:Name="GbProfile" Header="Профиль настроек" Padding="6">
+            <StackPanel>
+              <ComboBox x:Name="CbProfile" SelectionChanged="OnProfileSelected"/>
+              <WrapPanel Margin="0,6,0,0">
+                <Button Content="Сохранить" Padding="8,2" Margin="0,0,4,4" Click="OnProfileSave"/>
+                <Button Content="Сохранить как…" Padding="8,2" Margin="0,0,4,4" Click="OnProfileSaveAs"/>
+                <Button Content="Переименовать" Padding="8,2" Margin="0,0,4,4" Click="OnProfileRename"/>
+                <Button Content="Удалить" Padding="8,2" Margin="0,0,0,4" Click="OnProfileDelete"/>
+              </WrapPanel>
+            </StackPanel>
+          </GroupBox>
+
           <GroupBox x:Name="GbOperation" Header="Режим работы" Padding="6">
             <StackPanel>
               <RadioButton x:Name="RbOpCompress" GroupName="Op" Content="Сжатие видео" Margin="0,0,0,3" Checked="OnOperationChanged"/>

@@ -29,6 +29,13 @@ public sealed class EncodeSettings
 
     public EncodeSettings Clone() => (EncodeSettings)MemberwiseClone();
 
+    /// <summary>Копирует все настройки (включая режим работы) из другого набора.</summary>
+    public void CopyFrom(EncodeSettings other)
+    {
+        foreach (var p in typeof(EncodeSettings).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+            if (p.CanRead && p.CanWrite) p.SetValue(this, p.GetValue(other));
+    }
+
     public EncodeMode Mode { get; set; } = EncodeMode.Cpu;
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
     /// <summary>CRF для CPU (x264/x265). Больше = меньше файл.</summary>

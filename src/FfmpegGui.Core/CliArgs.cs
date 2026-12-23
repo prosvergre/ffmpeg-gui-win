@@ -16,7 +16,7 @@ public static class CliArgs
 {
     static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "compress", "strip", "volume", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
+        "compress", "strip", "volume", "profiles", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
     };
 
     public const string Help = @"ffmpeg-gui-win — сжатие видео (ffmpeg)
@@ -28,6 +28,7 @@ public static class CliArgs
   compress <файлы>     сжать файлы (по умолчанию открывает окно; с --cli — без окна)
   strip <файлы>        только удалить данные из файлов (без перекодирования, быстро)
   volume <файлы>       только изменить громкость (видео не перекодируется)
+  profiles             список сохранённых профилей настроек
   probe <файл>         показать информацию о видео
   register             добавить пункты в контекстное меню проводника (без прав администратора)
   unregister           убрать их
@@ -37,6 +38,7 @@ public static class CliArgs
   help                 эта справка
 
 Параметры compress (по умолчанию — из settings.json):
+  --profile ИМЯ        взять настройки из профиля (имя в кавычках), остальные параметры его переопределяют
   --cli                без окна, прогресс в консоль
   --run                в окне: сразу начать сжатие
   --mode cpu|gpu|both  движок (both = CPU и GPU параллельно на разных файлах)
@@ -109,6 +111,16 @@ public static class CliArgs
         var s = settings;
         try
         {
+            // --profile применяем первым, чтобы остальные параметры могли его переопределить
+            Operation? profileOp = null;
+            for (var k = 0; k < args.Length - 1; k++)
+            {
+                if (!args[k].Equals("--profile", StringComparison.OrdinalIgnoreCase)) continue;
+                var prof = ProfileStore.Find(args[k + 1]) ?? throw new ArgumentException($"Профиль не найден: {args[k + 1]}");
+                s.CopyFrom(prof.Settings);
+                profileOp = prof.Operation;
+            }
+
             for (var i = 0; i < args.Length; i++)
             {
                 var a = args[i];
@@ -123,6 +135,7 @@ public static class CliArgs
                     switch (a.ToLowerInvariant())
                     {
                         case "--cli": o.Headless = true; break;
+                        case "--profile": Value(); break;
                         case "--run": o.AutoRun = true; break;
                         case "--mode":
                             s.Mode = Value().ToLowerInvariant() switch
@@ -199,7 +212,8 @@ public static class CliArgs
                 }
             }
             if (o.Command == "" && o.Files.Count > 0) o.Command = "compress";
-            if (o.Command == "compress") s.Operation = Operation.Compress;
+            if (o.Command == "compress") s.Operation = profileOp ?? Operation.Compress;
+            else if (o.Command == "" && profileOp != null) s.Operation = profileOp.Value;
             else if (o.Command == "strip") s.Operation = Operation.StripOnly;
             else if (o.Command == "volume") s.Operation = Operation.Volume;
         }

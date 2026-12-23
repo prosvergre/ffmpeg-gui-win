@@ -38,6 +38,9 @@ public partial class MainWindow : Window
     FfmpegPaths? _ff;
     GpuInfo _gpu = GpuInfo.None("не проверялось");
     CancellationTokenSource? _cts;
+    const string NoProfile = "— без профиля —";
+    List<Profile> _profiles = new();
+    bool _profileSuppress;
     bool _running, _restart, _uiReady, _stripBackup;
     Operation _prevOp = Operation.Compress;
 
@@ -56,6 +59,7 @@ public partial class MainWindow : Window
 
         ApplyToUi();
         SetupTips();
+        LoadProfiles(null);
         Loaded += async (_, _) =>
         {
             if (_primary) _ = PipeLoopAsync();
@@ -379,6 +383,8 @@ public partial class MainWindow : Window
         RbOpStrip.IsChecked = _s.Operation == Operation.StripOnly;
         RbOpVolume.IsChecked = _s.Operation == Operation.Volume;
         OnBesideChanged(this, new RoutedEventArgs());
+        _prevOp = Operation.Compress;
+        ChkStrip.IsEnabled = true;
         _uiReady = true;
         OnOperationChanged(this, new RoutedEventArgs());
         UpdateVolPanel();
@@ -419,6 +425,101 @@ public partial class MainWindow : Window
         PanVolGain.Visibility = CbVolMode.SelectedIndex <= 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // ---------- профили ----------
+
+    void LoadProfiles(string? select)
+    {
+        _profiles = ProfileStore.Load();
+        RefreshProfileList(select);
+    }
+
+    void RefreshProfileList(string? select)
+    {
+        _profileSuppress = true;
+        var items = new List<string> { NoProfile };
+        items.AddRange(_profiles.Select(p => p.Name));
+        CbProfile.ItemsSource = items;
+        CbProfile.SelectedItem = select != null && items.Contains(select) ? select : NoProfile;
+        _profileSuppress = false;
+    }
+
+    string? SelectedProfileName => CbProfile.SelectedIndex > 0 ? CbProfile.SelectedItem as string : null;
+
+    void OnProfileSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_profileSuppress || SelectedProfileName is not { } name) return;
+        var p = _profiles.FirstOrDefault(x => x.Name == name);
+        if (p == null) return;
+        _s.CopyFrom(p.Settings);
+        _s.Operation = p.Operation;
+        ApplyToUi();
+        OverallText.Text = $"Применён профиль «{name}»";
+    }
+
+    void OnProfileSave(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfileName is not { } name) { OnProfileSaveAs(sender, e); return; }
+        var p = _profiles.FirstOrDefault(x => x.Name == name);
+        if (p == null) return;
+        ReadFromUi();
+        p.Settings = _s.Clone();
+        p.Operation = _s.Operation;
+        ProfileStore.Save(_profiles);
+        OverallText.Text = $"Профиль «{name}» сохранён";
+    }
+
+    void OnProfileSaveAs(object sender, RoutedEventArgs e)
+    {
+        var name = PromptWindow.Ask(this, "Новый профиль", "Имя профиля:", SelectedProfileName ?? "");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        if (name.Length > 60) name = name[..60];
+        ReadFromUi();
+        var existing = _profiles.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            var r = MessageBox.Show(this, $"Профиль «{existing.Name}» уже есть. Перезаписать?", Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+            existing.Settings = _s.Clone();
+            existing.Operation = _s.Operation;
+            name = existing.Name;
+        }
+        else
+        {
+            _profiles.Add(new Profile { Name = name, Operation = _s.Operation, Settings = _s.Clone() });
+        }
+        ProfileStore.Save(_profiles);
+        RefreshProfileList(name);
+        OverallText.Text = $"Профиль «{name}» сохранён";
+    }
+
+    void OnProfileRename(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfileName is not { } name) return;
+        var cur = _profiles.FirstOrDefault(p => p.Name == name);
+        if (cur == null) return;
+        var nn = PromptWindow.Ask(this, "Переименовать профиль", "Новое имя:", name);
+        if (string.IsNullOrWhiteSpace(nn) || nn == name) return;
+        if (nn.Length > 60) nn = nn[..60];
+        if (_profiles.Any(p => p != cur && p.Name.Equals(nn, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show(this, "Профиль с таким именем уже есть.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        cur.Name = nn;
+        ProfileStore.Save(_profiles);
+        RefreshProfileList(nn);
+    }
+
+    void OnProfileDelete(object sender, RoutedEventArgs e)
+    {
+        if (SelectedProfileName is not { } name) return;
+        var r = MessageBox.Show(this, $"Удалить профиль «{name}»?", Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r != MessageBoxResult.Yes) return;
+        _profiles.RemoveAll(p => p.Name == name);
+        ProfileStore.Save(_profiles);
+        RefreshProfileList(null);
+    }
+
     void OnHelp(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.Show();
 
     // ---------- подсказки ----------
@@ -433,6 +534,7 @@ public partial class MainWindow : Window
 
     void SetupTips()
     {
+        Tip(GbProfile, Tips.Profile);
         Tip(RbOpCompress, Tips.OpCompress);
         Tip(RbOpStrip, Tips.OpStrip);
         Tip(RbOpVolume, Tips.OpVolume);

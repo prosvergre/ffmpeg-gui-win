@@ -35,7 +35,7 @@ internal static class Program
     [DllImport("kernel32.dll")]
     static extern bool AttachConsole(int processId);
 
-    static readonly HashSet<string> NoGuiCommands = new() { "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help" };
+    static readonly HashSet<string> NoGuiCommands = new() { "probe", "profiles", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help" };
 
     [STAThread]
     static int Main(string[] args)

@@ -42,6 +42,9 @@ public static class CliRunner
                         p => Console.WriteLine($"{p.Message} {p.Percent:0}%")), CancellationToken.None);
                     Console.WriteLine("Готово: " + FfmpegLocator.LocalDir);
                     return 0;
+                case "profiles":
+                    foreach (var p in ProfileStore.Load()) Console.WriteLine(p.Name);
+                    return 0;
                 case "probe":
                     return await ProbeAsync(o);
                 case "compress":
