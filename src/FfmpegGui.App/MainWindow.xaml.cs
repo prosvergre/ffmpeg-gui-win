@@ -5,6 +5,7 @@ using System.IO.Pipes;
 using System.Reflection;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using FfmpegGui.Core;
 using Microsoft.Win32;
@@ -20,6 +21,12 @@ public partial class MainWindow : Window
     static readonly string[] FpsNames = { "Как в оригинале", "не более 60", "не более 30", "не более 24" };
     static readonly int[] FpsValues = { 0, 60, 30, 24 };
     static readonly string[] DenoiseNames = { "Выкл", "Слабое", "Среднее", "Сильное" };
+    static readonly string[] VolModeNames =
+    {
+        "Изменить громкость на заданный процент",
+        "Нормализация EBU R128 (loudnorm, два прохода)",
+        "Динамическое выравнивание (dynaudnorm)",
+    };
     static readonly string[] AudioNames = { "AAC 96 кбит/с", "AAC 128 кбит/с", "AAC 160 кбит/с", "Копировать без изменений", "Убрать звук" };
 
     readonly ObservableCollection<JobItem> _jobs = new();
@@ -31,7 +38,8 @@ public partial class MainWindow : Window
     FfmpegPaths? _ff;
     GpuInfo _gpu = GpuInfo.None("не проверялось");
     CancellationTokenSource? _cts;
-    bool _running, _restart;
+    bool _running, _restart, _uiReady, _stripBackup;
+    Operation _prevOp = Operation.Compress;
 
     public MainWindow(CliOptions opts, bool primary)
     {
@@ -47,6 +55,7 @@ public partial class MainWindow : Window
         _debounce.Tick += (_, _) => { _debounce.Stop(); _ = RunPendingAsync(); };
 
         ApplyToUi();
+        SetupTips();
         Loaded += async (_, _) =>
         {
             if (_primary) _ = PipeLoopAsync();
@@ -257,13 +266,19 @@ public partial class MainWindow : Window
         if (_running) { _restart = true; return; }
         if (!_jobs.Any(j => j.State != JobState.Done)) return;
 
+        ReadFromUi();
         if (!_s.SaveBesideOriginal && string.IsNullOrWhiteSpace(TbFolder.Text))
         {
             MessageBox.Show(this, "Выберите папку для результатов или включите «Сохранить рядом с оригиналом».", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        ReadFromUi();
+        if (_s.Operation == Operation.StripOnly && !_s.AnyStripSelected)
+        {
+            MessageBox.Show(this, "Отметьте, что удалять, в разделе «Удаление данных из видео».", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            ExpStrip.IsExpanded = true;
+            return;
+        }
         SettingsStore.Save(_s);
         _running = true;
         _cts = new CancellationTokenSource();
@@ -326,6 +341,7 @@ public partial class MainWindow : Window
         CbFps.ItemsSource = FpsNames;
         CbAudio.ItemsSource = AudioNames;
         CbDenoise.ItemsSource = DenoiseNames;
+        CbVolMode.ItemsSource = VolModeNames;
 
         RbCpu.IsChecked = _s.Mode == EncodeMode.Cpu;
         RbGpu.IsChecked = _s.Mode == EncodeMode.Gpu;
@@ -356,7 +372,99 @@ public partial class MainWindow : Window
         TbFolder.Text = _s.OutputFolder;
         TbSuffix.Text = _s.Suffix;
         ChkShift.IsChecked = _s.ShiftFileTimes;
+        ChkLowPriority.IsChecked = _s.LowPriority;
+        CbVolMode.SelectedIndex = (int)_s.VolumeMode;
+        SlVolume.Value = Math.Clamp(_s.VolumePercent, 10, 500);
+        RbOpCompress.IsChecked = _s.Operation == Operation.Compress;
+        RbOpStrip.IsChecked = _s.Operation == Operation.StripOnly;
+        RbOpVolume.IsChecked = _s.Operation == Operation.Volume;
         OnBesideChanged(this, new RoutedEventArgs());
+        _uiReady = true;
+        OnOperationChanged(this, new RoutedEventArgs());
+        OnVolModeChanged(this, new SelectionChangedEventArgs(Selector.SelectionChangedEvent, Array.Empty<object>(), Array.Empty<object>()));
+    }
+
+    Operation CurrentOperation() =>
+        RbOpStrip.IsChecked == true ? Operation.StripOnly : RbOpVolume.IsChecked == true ? Operation.Volume : Operation.Compress;
+
+    void OnOperationChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady) return;
+        var op = CurrentOperation();
+        PanCompress.Visibility = op == Operation.Compress ? Visibility.Visible : Visibility.Collapsed;
+        PanVolume.Visibility = op == Operation.Volume ? Visibility.Visible : Visibility.Collapsed;
+        PanSuffix.Visibility = op == Operation.Compress ? Visibility.Visible : Visibility.Collapsed;
+
+        if (op == Operation.StripOnly && _prevOp != Operation.StripOnly)
+        {
+            _stripBackup = ChkStrip.IsChecked == true;
+            ChkStrip.IsChecked = true;
+            ChkStrip.IsEnabled = false;
+            ExpStrip.IsExpanded = true;
+        }
+        else if (op != Operation.StripOnly && _prevOp == Operation.StripOnly)
+        {
+            ChkStrip.IsChecked = _stripBackup;
+            ChkStrip.IsEnabled = true;
+        }
+        _prevOp = op;
+        BtnStart.Content = op == Operation.Compress ? "Сжать" : op == Operation.StripOnly ? "Удалить данные" : "Изменить звук";
+    }
+
+    void OnVolModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (PanVolGain == null) return;
+        PanVolGain.Visibility = CbVolMode.SelectedIndex <= 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void OnHelp(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.Show();
+
+    // ---------- подсказки ----------
+
+    static void Tip(FrameworkElement? el, string text)
+    {
+        if (el == null) return;
+        el.ToolTip = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
+        ToolTipService.SetShowDuration(el, 120000);
+        ToolTipService.SetInitialShowDelay(el, 300);
+    }
+
+    void SetupTips()
+    {
+        Tip(RbOpCompress, Tips.OpCompress);
+        Tip(RbOpStrip, Tips.OpStrip);
+        Tip(RbOpVolume, Tips.OpVolume);
+        Tip(GbEngine, Tips.Engine);
+        Tip(RbCpu, Tips.EngineCpu);
+        Tip(RbGpu, Tips.EngineGpu);
+        Tip(RbBoth, Tips.EngineBoth);
+        Tip(LblCodec, Tips.Codec); Tip(CbCodec, Tips.Codec);
+        Tip(LblQuality, Tips.QualityCpu); Tip(SlQuality, Tips.QualityCpu);
+        Tip(LblGpuQuality, Tips.QualityGpu); Tip(SlGpuQuality, Tips.QualityGpu);
+        Tip(LblPreset, Tips.Preset); Tip(CbPreset, Tips.Preset);
+        Tip(LblSide, Tips.Side); Tip(CbSide, Tips.Side);
+        Tip(LblFps, Tips.Fps); Tip(CbFps, Tips.Fps);
+        Tip(LblDenoise, Tips.Denoise); Tip(CbDenoise, Tips.Denoise);
+        Tip(LblAudio, Tips.Audio); Tip(CbAudio, Tips.Audio);
+        Tip(ChkLowPriority, Tips.LowPriority);
+        Tip(ChkBeside, Tips.Beside);
+        Tip(ChkShift, Tips.Shift);
+        Tip(ChkNameDate, Tips.NameDate);
+        Tip(ChkNameCoords, Tips.NameCoords);
+        Tip(ChkNameGeo, Tips.NameGeo);
+        Tip(ChkNameRes, Tips.NameRes);
+        Tip(ChkNameCodec, Tips.NameCodec);
+        Tip(ChkNameBitrate, Tips.NameBitrate);
+        Tip(ChkNameParams, Tips.NameParams);
+        Tip(ChkStrip, Tips.StripMaster);
+        Tip(ChkStripLoc, Tips.StripLoc);
+        Tip(ChkStripDates, Tips.StripDates);
+        Tip(ChkStripDevice, Tips.StripDevice);
+        Tip(ChkStripOther, Tips.StripOther);
+        Tip(ChkStripTracks, Tips.StripTracks);
+        Tip(ChkStripChapters, Tips.StripChapters);
+        Tip(LblVolMode, Tips.VolMode); Tip(CbVolMode, Tips.VolMode);
+        Tip(LblVolume, Tips.VolGain); Tip(SlVolume, Tips.VolGain);
     }
 
     void ReadFromUi()
@@ -384,7 +492,11 @@ public partial class MainWindow : Window
         _s.NameCodec = ChkNameCodec.IsChecked == true;
         _s.NameBitrate = ChkNameBitrate.IsChecked == true;
         _s.NameParams = ChkNameParams.IsChecked == true;
-        _s.StripEnabled = ChkStrip.IsChecked == true;
+        _s.Operation = CurrentOperation();
+        _s.StripEnabled = _s.Operation == Operation.StripOnly ? _stripBackup : ChkStrip.IsChecked == true;
+        _s.LowPriority = ChkLowPriority.IsChecked == true;
+        _s.VolumeMode = (VolumeMode)Math.Max(0, CbVolMode.SelectedIndex);
+        _s.VolumePercent = (int)SlVolume.Value;
         _s.StripLocation = ChkStripLoc.IsChecked == true;
         _s.StripDates = ChkStripDates.IsChecked == true;
         _s.StripDevice = ChkStripDevice.IsChecked == true;
@@ -423,7 +535,7 @@ public partial class MainWindow : Window
 
     void OnSendToAdd(object sender, RoutedEventArgs e) =>
         Shell(() => ShellIntegration.AddSendTo(ExePath),
-            "Ярлык добавлен: «Отправить» → «ffmpeg-gui-win (сжать)». Файлы сразу начнут сжиматься с последними сохранёнными настройками.");
+            "Ярлык добавлен: «Отправить» → «ffmpeg-gui-win». Выбранные файлы откроются в окне программы: настройте параметры и нажмите кнопку запуска.");
 
     void OnSendToRemove(object sender, RoutedEventArgs e) =>
         Shell(ShellIntegration.RemoveSendTo, "Ярлык удалён из меню «Отправить».");

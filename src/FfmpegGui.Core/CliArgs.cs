@@ -16,7 +16,7 @@ public static class CliArgs
 {
     static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "compress", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
+        "compress", "strip", "volume", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
     };
 
     public const string Help = @"ffmpeg-gui-win — сжатие видео (ffmpeg)
@@ -26,6 +26,8 @@ public static class CliArgs
 
 Команды:
   compress <файлы>     сжать файлы (по умолчанию открывает окно; с --cli — без окна)
+  strip <файлы>        только удалить данные из файлов (без перекодирования, быстро)
+  volume <файлы>       только изменить громкость (видео не перекодируется)
   probe <файл>         показать информацию о видео
   register             добавить пункты в контекстное меню проводника (без прав администратора)
   unregister           убрать их
@@ -52,6 +54,9 @@ public static class CliArgs
   --out ПАПКА          сохранять в указанную папку
   --beside             сохранять рядом с оригиналом
   --suffix TEXT        суффикс имени результата (по умолчанию _compressed)
+  --volume N           громкость в процентах (100 = как в оригинале), для команды volume
+  --normalize loudnorm|dynaudnorm  нормализация громкости вместо --volume
+  --low-priority / --normal-priority  приоритет процесса ffmpeg (по умолчанию низкий)
   --no-time-shift      не менять даты результата (иначе: даты оригинала + 1 с)
 
 Примечание: exe — оконное приложение, поэтому в cmd используйте  start /wait ffmpeg-gui-win.exe ... --cli
@@ -140,6 +145,17 @@ public static class CliArgs
                             s.Quality = Math.Clamp(int.Parse(Value()), 0, 51);
                             break;
                         case "--gpu-quality": s.GpuQuality = Math.Clamp(int.Parse(Value()), 0, 51); break;
+                        case "--volume": s.VolumeMode = VolumeMode.Gain; s.VolumePercent = Math.Clamp(int.Parse(Value()), 1, 1000); break;
+                        case "--normalize":
+                            s.VolumeMode = Value().ToLowerInvariant() switch
+                            {
+                                "loudnorm" => VolumeMode.LoudNorm,
+                                "dynaudnorm" => VolumeMode.DynNorm,
+                                var n => throw new ArgumentException($"Неизвестный режим нормализации: {n}"),
+                            };
+                            break;
+                        case "--low-priority": s.LowPriority = true; break;
+                        case "--normal-priority": s.LowPriority = false; break;
                         case "--preset": s.CpuPreset = Value(); break;
                         case "--max-side": s.MaxShortSide = int.Parse(Value()); break;
                         case "--max-fps": s.MaxFps = int.Parse(Value()); break;
@@ -183,6 +199,9 @@ public static class CliArgs
                 }
             }
             if (o.Command == "" && o.Files.Count > 0) o.Command = "compress";
+            if (o.Command == "compress") s.Operation = Operation.Compress;
+            else if (o.Command == "strip") s.Operation = Operation.StripOnly;
+            else if (o.Command == "volume") s.Operation = Operation.Volume;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         {

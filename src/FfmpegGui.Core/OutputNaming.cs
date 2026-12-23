@@ -27,6 +27,22 @@ public static class OutputNaming
         return dir;
     }
 
+    /// <summary>Контейнер результата: при сжатии всегда mp4, в режимах без перекодирования — как у оригинала.</summary>
+    public static (string Format, string Ext) Container(string input, EncodeSettings s)
+    {
+        if (s.Operation == Operation.Compress) return ("mp4", ".mp4");
+        return Path.GetExtension(input).ToLowerInvariant() switch
+        {
+            ".mp4" or ".m4v" => ("mp4", ".mp4"),
+            ".mov" => ("mov", ".mov"),
+            ".3gp" => ("3gp", ".3gp"),
+            ".webm" => ("webm", ".webm"),
+            ".avi" => ("avi", ".avi"),
+            ".ts" or ".mts" or ".m2ts" => ("mpegts", ".ts"),
+            _ => ("matroska", ".mkv"),
+        };
+    }
+
     public static string PartPath(string input, EncodeSettings s) =>
         Path.Combine(OutputDir(input, s), Path.GetFileNameWithoutExtension(input) + "." + Guid.NewGuid().ToString("N")[..8] + ".part");
 
@@ -78,7 +94,7 @@ public static class OutputNaming
     {
         int w = info.DisplayWidth, h = info.DisplayHeight;
         var shortSide = Math.Min(w, h);
-        if (s.MaxShortSide > 0 && shortSide > s.MaxShortSide)
+        if (s.Operation == Operation.Compress && s.MaxShortSide > 0 && shortSide > s.MaxShortSide)
         {
             var k = (double)s.MaxShortSide / shortSide;
             w = (int)Math.Round(w * k);
@@ -89,6 +105,9 @@ public static class OutputNaming
 
     static string ParamsToken(EncodeSettings s, Engine engine)
     {
+        if (s.Operation == Operation.StripOnly) return "strip";
+        if (s.Operation == Operation.Volume)
+            return s.VolumeMode switch { VolumeMode.LoudNorm => "loudnorm", VolumeMode.DynNorm => "dynaudnorm", _ => $"vol{s.VolumePercent}" };
         var q = engine == Engine.Gpu ? s.GpuQuality : s.Quality;
         var t = $"{(engine == Engine.Gpu ? "gpu" : "cpu")}-q{q}";
         t += s.Denoise switch { DenoiseLevel.Light => "-dnl", DenoiseLevel.Medium => "-dnm", DenoiseLevel.Strong => "-dns", _ => "" };
@@ -118,20 +137,28 @@ public static class OutputNaming
             var (w, h) = OutSize(info, s);
             parts.Add($"{w}x{h}");
         }
-        if (s.NameCodec) parts.Add(s.Codec == VideoCodec.H264 ? "h264" : "h265");
+        if (s.NameCodec)
+        {
+            var codec = s.Operation == Operation.Compress
+                ? (s.Codec == VideoCodec.H264 ? "h264" : "h265")
+                : (info.CodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase) ? "h265" : info.CodecName.ToLowerInvariant());
+            parts.Add(codec);
+        }
         if (s.NameBitrate && info.DurationSec > 0)
             parts.Add(FormattableString.Invariant($"{outSize * 8.0 / info.DurationSec / 1e6:0.#}Mbps"));
         if (s.NameParams) parts.Add(ParamsToken(s, engine));
 
         var name = Path.GetFileNameWithoutExtension(input);
         if (parts.Count > 0) name += "_" + string.Join("_", parts.Select(Sanitize));
-        name = Sanitize(name + s.Suffix);
+        var suffix = s.Operation switch { Operation.StripOnly => "_clean", Operation.Volume => "_vol", _ => s.Suffix };
+        name = Sanitize(name + suffix);
         if (name.Length > 200) name = name[..200];
 
         var dir = OutputDir(input, s);
-        var path = Path.Combine(dir, name + ".mp4");
+        var ext = Container(input, s).Ext;
+        var path = Path.Combine(dir, name + ext);
         var i = 2;
-        while (File.Exists(path)) path = Path.Combine(dir, $"{name} ({i++}).mp4");
+        while (File.Exists(path)) path = Path.Combine(dir, $"{name} ({i++}){ext}");
         return path;
     }
 

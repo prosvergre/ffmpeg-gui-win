@@ -64,6 +64,30 @@ public static class CommandBuilder
         return a;
     }
 
+    /// <summary>Режимы без перекодирования видео: «только удалить данные» (audioFilter == null) и «только громкость».</summary>
+    public static List<string> BuildCopy(string input, string output, MediaInfo info, EncodeSettings s, string container, string? audioFilter)
+    {
+        var a = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-v", "error", "-progress", "pipe:1", "-nostats", "-y",
+            "-i", input, "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy",
+        };
+        if (audioFilter == null)
+        {
+            a.AddRange(new[] { "-c:a", "copy" });
+        }
+        else
+        {
+            a.AddRange(new[] { "-af", audioFilter });
+            if (container == "webm") a.AddRange(new[] { "-c:a", "libopus", "-b:a", "160k" });
+            else a.AddRange(new[] { "-c:a", "aac", "-b:a", "192k" });
+        }
+        AddMetadata(a, info, s);
+        if (container is "mp4" or "mov" or "3gp") a.AddRange(new[] { "-movflags", "+faststart" });
+        a.AddRange(new[] { "-f", container, output });
+        return a;
+    }
+
     static void AddMetadata(List<string> a, MediaInfo info, EncodeSettings s)
     {
         if (!s.StripEnabled)

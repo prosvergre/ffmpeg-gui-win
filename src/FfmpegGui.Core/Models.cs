@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using System.Runtime.CompilerServices;
 
 namespace FfmpegGui.Core;
@@ -9,10 +10,25 @@ public enum AudioMode { Aac, Copy, None }
 public enum Engine { Cpu, Gpu }
 public enum JobState { Pending, Running, Done, Failed, Cancelled }
 public enum DenoiseLevel { Off, Light, Medium, Strong }
+public enum Operation { Compress, StripOnly, Volume }
+public enum VolumeMode { Gain, LoudNorm, DynNorm }
 
 /// <summary>Все настройки сжатия. Сохраняются в settings.json рядом с программой.</summary>
 public sealed class EncodeSettings
 {
+    /// <summary>Что делаем с файлами. Не сохраняется: программа всегда стартует в режиме сжатия.</summary>
+    [JsonIgnore] public Operation Operation { get; set; } = Operation.Compress;
+    public VolumeMode VolumeMode { get; set; } = VolumeMode.Gain;
+    /// <summary>Громкость в процентах (100 = как в оригинале).</summary>
+    public int VolumePercent { get; set; } = 150;
+    /// <summary>Запускать ffmpeg с пониженным приоритетом, чтобы компьютер не тормозил.</summary>
+    public bool LowPriority { get; set; } = true;
+
+    [JsonIgnore]
+    public bool AnyStripSelected => StripLocation || StripDates || StripDevice || StripOther || StripStreamTags || StripChapters;
+
+    public EncodeSettings Clone() => (EncodeSettings)MemberwiseClone();
+
     public EncodeMode Mode { get; set; } = EncodeMode.Cpu;
     public VideoCodec Codec { get; set; } = VideoCodec.H264;
     /// <summary>CRF для CPU (x264/x265). Больше = меньше файл.</summary>

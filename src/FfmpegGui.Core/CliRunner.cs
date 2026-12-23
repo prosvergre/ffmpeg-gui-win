@@ -45,6 +45,8 @@ public static class CliRunner
                 case "probe":
                     return await ProbeAsync(o);
                 case "compress":
+                case "strip":
+                case "volume":
                     return await CompressAsync(o);
                 default:
                     Console.Error.WriteLine("Неизвестная команда: " + o.Command);
@@ -84,8 +86,8 @@ public static class CliRunner
         }
         if (jobs.Count == 0) return 2;
 
-        var gpu = o.Settings.Mode == EncodeMode.Cpu ? GpuInfo.None("не используется") : await GpuDetector.DetectAsync(ff.Ffmpeg);
-        if (o.Settings.Mode != EncodeMode.Cpu)
+        var gpu = o.Settings.Operation != Operation.Compress || o.Settings.Mode == EncodeMode.Cpu ? GpuInfo.None("не используется") : await GpuDetector.DetectAsync(ff.Ffmpeg);
+        if (o.Settings.Operation == Operation.Compress && o.Settings.Mode != EncodeMode.Cpu)
             Console.WriteLine(gpu.Any ? $"GPU: {gpu.Message} (H.264 {gpu.H264}, H.265 {gpu.Hevc})" : $"GPU недоступен: {gpu.Message}");
 
         foreach (var job in jobs)

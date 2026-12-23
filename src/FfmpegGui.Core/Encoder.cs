@@ -18,10 +18,9 @@ public static class Encoder
 {
     /// <summary>Кодирует во временный файл partPath. Итоговое имя и даты выставляет OutputNaming.Finalize.</summary>
     public static async Task<EncodeResult> RunAsync(
-        string ffmpeg, MediaInfo info, string partPath, EncodeSettings s, Engine engine,
+        string ffmpeg, MediaInfo info, string partPath, IReadOnlyList<string> args, bool lowPriority,
         Action<JobProgress>? onProgress, CancellationToken ct)
     {
-        var args = CommandBuilder.Build(info.Path, partPath, info, s, engine);
         using var p = new Process { StartInfo = ProcessUtil.CreateStartInfo(ffmpeg, args) };
 
         var err = new StringBuilder();
@@ -61,6 +60,10 @@ public static class Encoder
         catch (Exception ex)
         {
             return new EncodeResult { Error = "Не удалось запустить ffmpeg: " + ex.Message };
+        }
+        if (lowPriority)
+        {
+            try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
         }
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();

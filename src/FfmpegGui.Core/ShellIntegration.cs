@@ -12,7 +12,8 @@ public static class ShellIntegration
 
     const string VerbOpen = "FfmpegGuiWin.Open";
     const string VerbQuick = "FfmpegGuiWin.Quick";
-    const string SendToName = "ffmpeg-gui-win (сжать).lnk";
+    const string SendToName = "ffmpeg-gui-win.lnk";
+    const string OldSendToName = "ffmpeg-gui-win (сжать).lnk";
 
     static string KeyPath(string ext, string verb) => $@"Software\Classes\SystemFileAssociations\{ext}\shell\{verb}";
 
@@ -53,19 +54,22 @@ public static class ShellIntegration
 
     public static void AddSendTo(string exe)
     {
+        RemoveSendTo(); // заодно убираем старый ярлык прежних версий
         var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell недоступен");
         dynamic shell = Activator.CreateInstance(type)!;
         dynamic link = shell.CreateShortcut(SendToPath);
         link.TargetPath = exe;
-        link.Arguments = "compress --run";
+        link.Arguments = "compress"; // открывает окно: параметры настраиваются, запуск — кнопкой
         link.WorkingDirectory = Path.GetDirectoryName(exe);
         link.IconLocation = exe + ",0";
-        link.Description = "Сжать видео через ffmpeg-gui-win";
+        link.Description = "Открыть видео в ffmpeg-gui-win";
         link.Save();
     }
 
     public static void RemoveSendTo()
     {
         if (File.Exists(SendToPath)) File.Delete(SendToPath);
+        var old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), OldSendToName);
+        if (File.Exists(old)) File.Delete(old);
     }
 }

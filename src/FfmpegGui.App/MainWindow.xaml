@@ -13,6 +13,7 @@
 
     <StackPanel Grid.Row="0" Margin="0,0,0,8">
       <DockPanel>
+        <Button x:Name="BtnHelp" DockPanel.Dock="Right" Content="Справка" Padding="10,2" Margin="6,0,0,0" Click="OnHelp"/>
         <Button x:Name="BtnDownload" DockPanel.Dock="Right" Content="Скачать ffmpeg…" Padding="10,2" Click="OnDownloadFfmpeg"/>
         <Button x:Name="BtnDiag" DockPanel.Dock="Right" Content="Копировать диагностику" Padding="10,2" Margin="0,0,6,0" Click="OnCopyDiag"/>
         <TextBlock x:Name="FfmpegText" Text="ffmpeg: поиск…" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -58,41 +59,64 @@
 
       <ScrollViewer Grid.Column="1" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="SettingsPanel">
-          <GroupBox Header="Движок" Padding="6">
+          <GroupBox x:Name="GbOperation" Header="Режим работы" Padding="6">
             <StackPanel>
-              <RadioButton x:Name="RbCpu" GroupName="Mode" Content="Только CPU (лучшее качество на размер)" Margin="0,0,0,3"/>
-              <RadioButton x:Name="RbGpu" GroupName="Mode" Content="Только GPU (NVIDIA NVENC, быстро)" Margin="0,0,0,3"/>
-              <RadioButton x:Name="RbBoth" GroupName="Mode" Content="CPU + GPU параллельно (разные файлы)"/>
+              <RadioButton x:Name="RbOpCompress" GroupName="Op" Content="Сжатие видео" Margin="0,0,0,3" Checked="OnOperationChanged"/>
+              <RadioButton x:Name="RbOpStrip" GroupName="Op" Content="Только удалить данные (без перекодирования)" Margin="0,0,0,3" Checked="OnOperationChanged"/>
+              <RadioButton x:Name="RbOpVolume" GroupName="Op" Content="Только громкость (видео не перекодируется)" Checked="OnOperationChanged"/>
             </StackPanel>
           </GroupBox>
 
-          <GroupBox Header="Видео" Padding="6">
+          <StackPanel x:Name="PanCompress">
+            <GroupBox x:Name="GbEngine" Header="Движок" Padding="6">
+              <StackPanel>
+                <RadioButton x:Name="RbCpu" GroupName="Mode" Content="Только CPU (лучшее качество на размер)" Margin="0,0,0,3"/>
+                <RadioButton x:Name="RbGpu" GroupName="Mode" Content="Только GPU (NVIDIA NVENC, быстро)" Margin="0,0,0,3"/>
+                <RadioButton x:Name="RbBoth" GroupName="Mode" Content="CPU + GPU параллельно (разные файлы)"/>
+              </StackPanel>
+            </GroupBox>
+
+            <GroupBox Header="Видео" Padding="6">
+              <StackPanel>
+                <TextBlock x:Name="LblCodec" Text="Кодек"/>
+                <ComboBox x:Name="CbCodec" Margin="0,2,0,6"/>
+                <TextBlock x:Name="LblQuality" Text="{Binding Value, ElementName=SlQuality, StringFormat=Качество CPU (CRF): {0:0}}"/>
+                <Slider x:Name="SlQuality" Minimum="16" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
+                <TextBlock Text="Меньше число — лучше качество и больше файл. 28 — как в CompressO." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
+                <TextBlock x:Name="LblGpuQuality" Text="{Binding Value, ElementName=SlGpuQuality, StringFormat=Качество GPU (CQ): {0:0}}"/>
+                <Slider x:Name="SlGpuQuality" Minimum="20" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
+                <TextBlock Text="У NVENC шкала другая: наведите мышь, там таблица соответствия CPU и GPU." TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
+              </StackPanel>
+            </GroupBox>
+
+            <Expander x:Name="ExpAdvanced" Header="Дополнительно: пресет, размер, fps, шумоподавление, звук" Margin="0,4,0,0" IsExpanded="False">
+              <StackPanel Margin="8,6,0,6">
+                <TextBlock x:Name="LblPreset" Text="Пресет CPU (скорость и размер, не приоритет)"/>
+                <ComboBox x:Name="CbPreset" Margin="0,2,0,6"/>
+                <TextBlock x:Name="LblSide" Text="Ограничить размер кадра"/>
+                <ComboBox x:Name="CbSide" Margin="0,2,0,6"/>
+                <TextBlock x:Name="LblFps" Text="Частота кадров"/>
+                <ComboBox x:Name="CbFps" Margin="0,2,0,6"/>
+                <TextBlock x:Name="LblDenoise" Text="Шумоподавление (что это? наведите мышь)"/>
+                <ComboBox x:Name="CbDenoise" Margin="0,2,0,6"/>
+                <TextBlock x:Name="LblAudio" Text="Звук"/>
+                <ComboBox x:Name="CbAudio" Margin="0,2,0,6"/>
+                <CheckBox x:Name="ChkLowPriority" Content="Низкий приоритет (компьютер не тормозит)"/>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+
+          <GroupBox x:Name="PanVolume" Header="Громкость звука" Padding="6" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="Кодек"/>
-              <ComboBox x:Name="CbCodec" Margin="0,2,0,6"/>
-              <TextBlock Text="{Binding Value, ElementName=SlQuality, StringFormat=Качество CPU (CRF): {0:0}}"/>
-              <Slider x:Name="SlQuality" Minimum="16" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
-              <TextBlock Text="Больше число — меньше файл и ниже качество. 28 — как в CompressO." TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,0,0,6"/>
-              <TextBlock Text="{Binding Value, ElementName=SlGpuQuality, StringFormat=Качество GPU (CQ): {0:0}}"/>
-              <Slider x:Name="SlGpuQuality" Minimum="20" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
-              <TextBlock Text="У NVENC шкала другая: для размера как у CPU нужен CQ заметно выше." TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
+              <TextBlock x:Name="LblVolMode" Text="Что сделать со звуком"/>
+              <ComboBox x:Name="CbVolMode" Margin="0,2,0,6" SelectionChanged="OnVolModeChanged"/>
+              <StackPanel x:Name="PanVolGain">
+                <TextBlock x:Name="LblVolume" Text="{Binding Value, ElementName=SlVolume, StringFormat=Громкость: {0:0}% (100% = как в оригинале)}"/>
+                <Slider x:Name="SlVolume" Minimum="10" Maximum="500" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
+                <TextBlock Text="Больше 100% — громче, меньше — тише. При усилении включается ограничитель пиков." TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
+              </StackPanel>
             </StackPanel>
           </GroupBox>
-
-          <Expander Header="Дополнительно: пресет, размер, fps, шумоподавление, звук" Margin="0,4,0,0" IsExpanded="False">
-            <StackPanel Margin="8,6,0,6">
-              <TextBlock Text="Пресет CPU (медленнее = меньше файл)"/>
-              <ComboBox x:Name="CbPreset" Margin="0,2,0,6"/>
-              <TextBlock Text="Ограничить размер кадра"/>
-              <ComboBox x:Name="CbSide" Margin="0,2,0,6"/>
-              <TextBlock Text="Частота кадров"/>
-              <ComboBox x:Name="CbFps" Margin="0,2,0,6"/>
-              <TextBlock Text="Шумоподавление (hqdn3d)"/>
-              <ComboBox x:Name="CbDenoise" Margin="0,2,0,6"/>
-              <TextBlock Text="Звук"/>
-              <ComboBox x:Name="CbAudio" Margin="0,2,0,0"/>
-            </StackPanel>
-          </Expander>
 
           <GroupBox Header="Результат" Padding="6" Margin="0,4,0,0">
             <StackPanel>
@@ -101,7 +125,7 @@
                 <Button x:Name="BtnBrowse" DockPanel.Dock="Right" Content="…" Width="28" Margin="4,0,0,0" Click="OnBrowse"/>
                 <TextBox x:Name="TbFolder"/>
               </DockPanel>
-              <DockPanel Margin="0,6,0,0">
+              <DockPanel x:Name="PanSuffix" Margin="0,6,0,0">
                 <TextBlock Text="Суффикс имени: " VerticalAlignment="Center"/>
                 <TextBox x:Name="TbSuffix"/>
               </DockPanel>
@@ -119,11 +143,11 @@
               <CheckBox x:Name="ChkNameRes" Content="Разрешение (ширина x высота)" Margin="0,0,0,3"/>
               <CheckBox x:Name="ChkNameCodec" Content="Кодек" Margin="0,0,0,3"/>
               <CheckBox x:Name="ChkNameBitrate" Content="Битрейт результата" Margin="0,0,0,3"/>
-              <CheckBox x:Name="ChkNameParams" Content="Параметры сжатия (движок, качество, шумоподавление)"/>
+              <CheckBox x:Name="ChkNameParams" Content="Параметры (движок, качество, шумоподавление)"/>
             </StackPanel>
           </Expander>
 
-          <Expander Header="Удаление данных из видео" Margin="0,4,0,0" IsExpanded="False">
+          <Expander x:Name="ExpStrip" Header="Удаление данных из видео" Margin="0,4,0,0" IsExpanded="False">
             <StackPanel Margin="8,6,0,6">
               <CheckBox x:Name="ChkStrip" Content="Удалять выбранные данные" FontWeight="SemiBold" Margin="0,0,0,4"/>
               <StackPanel Margin="16,0,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkStrip}">

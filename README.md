@@ -16,9 +16,18 @@
 - Интеграция в проводник без прав администратора: контекстное меню и «Отправить» (кнопки в программе или команды `register` / `sendto-add`).
 - Командная строка: `ffmpeg-gui-win.exe help`.
 
+## Режимы
+- **Сжатие видео** — перекодирование (CPU/GPU).
+- **Только удалить данные** — быстро, без перекодирования (`-c copy`): GPS, даты, сведения об устройстве и т. д.
+- **Только громкость** — видео копируется, звук: процент, нормализация loudnorm (два прохода) или dynaudnorm.
+- Подсказки при наведении мыши и подробное окно «Справка» с возможностью копирования текста.
+- «Отправить» открывает окно программы, чтобы можно было настроить параметры.
+
 ## Командная строка
 ```
 ffmpeg-gui-win.exe compress video.mp4 --cli --mode gpu --codec h265 --quality 30
+ffmpeg-gui-win.exe strip video.mp4 --cli --strip gps,device
+ffmpeg-gui-win.exe volume video.mp4 --cli --normalize loudnorm
 ffmpeg-gui-win.exe download-ffmpeg
 ffmpeg-gui-win.exe register
 ```
