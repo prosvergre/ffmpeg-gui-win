@@ -54,10 +54,10 @@ public static class CliArgs
   --strip список       удалить данные: all или gps,dates,device,other,tracks,chapters
   --title/--author/--comment/--description/--copyright ТЕКСТ  записать тег ({name} — имя файла, {date} — дата съёмки)
   --clear список       очистить: title,author,comment,description,copyright,location
-  --date "ГГГГ-ММ-ДД ЧЧ:ММ:СС"  задать дату съёмки (по часам компьютера)
+  --date ""ГГГГ-ММ-ДД ЧЧ:ММ:СС""  задать дату съёмки (по часам компьютера)
   --shift-date +3:00   сдвинуть дату съёмки (+3:00, -0:30, +3h, -90m)
   --date-from-file     взять дату съёмки из даты изменения файла
-  --location "40.99, 69.36"  координаты (можно ссылку OSM/Google Maps) или clear
+  --location ""40.99, 69.36""  координаты (можно ссылку OSM/Google Maps) или clear
   --strip-metadata     то же, что --strip all
   --out ПАПКА          сохранять в указанную папку
   --beside             сохранять рядом с оригиналом
