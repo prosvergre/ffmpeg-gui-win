@@ -20,11 +20,13 @@ public static class Probe
         var haveVideo = false;
         var hasAudio = false;
         List<string>? audioTags = null;
+        Dictionary<string, string>? audioValues = null;
+        Dictionary<string, string>? globalValues = null;
         foreach (var s in streams.EnumerateArray())
         {
             var type = Str(s, "codec_type");
             if (type == "video" && !haveVideo && !IsCover(s)) { video = s; haveVideo = true; }
-            else if (type == "audio" && !hasAudio) { hasAudio = true; audioTags = TagKeys(s); }
+            else if (type == "audio" && !hasAudio) { hasAudio = true; audioTags = TagKeys(s); audioValues = TagMap(s); }
         }
         if (!haveVideo) return null;
 
@@ -37,6 +39,7 @@ public static class Probe
         if (root.TryGetProperty("format", out var fmt))
         {
             globalTags = TagKeys(fmt);
+            globalValues = TagMap(fmt);
             if (fmt.TryGetProperty("tags", out var ftags) && ftags.ValueKind == JsonValueKind.Object)
             {
                 foreach (var t in ftags.EnumerateObject())
@@ -86,7 +89,15 @@ public static class Probe
 
         return new MediaInfo(file, duration, width, height, rotation, fps,
             Str(video, "codec_name"), Str(video, "pix_fmt"), vbr, hasAudio, size,
-            creation, lat, lon, globalTags, TagKeys(video), audioTags);
+            creation, lat, lon, globalTags, TagKeys(video), audioTags, globalValues, TagMap(video), audioValues);
+    }
+
+    static Dictionary<string, string> TagMap(JsonElement e)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("tags", out var t) && t.ValueKind == JsonValueKind.Object)
+            foreach (var p in t.EnumerateObject()) d[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
+        return d;
     }
 
     static List<string> TagKeys(JsonElement e) =>

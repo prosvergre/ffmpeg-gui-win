@@ -74,7 +74,7 @@
           <GroupBox x:Name="GbOperation" Header="Режим работы" Padding="6">
             <StackPanel>
               <RadioButton x:Name="RbOpCompress" GroupName="Op" Content="Сжатие видео" Margin="0,0,0,3" Checked="OnOperationChanged"/>
-              <RadioButton x:Name="RbOpStrip" GroupName="Op" Content="Только удалить данные (без перекодирования)" Margin="0,0,0,3" Checked="OnOperationChanged"/>
+              <RadioButton x:Name="RbOpStrip" GroupName="Op" Content="Только метаданные (без перекодирования)" Margin="0,0,0,3" Checked="OnOperationChanged"/>
               <RadioButton x:Name="RbOpVolume" GroupName="Op" Content="Только громкость (видео не перекодируется)" Checked="OnOperationChanged"/>
             </StackPanel>
           </GroupBox>
@@ -159,9 +159,15 @@
             </StackPanel>
           </Expander>
 
-          <Expander x:Name="ExpStrip" Header="Удаление данных из видео" Margin="0,4,0,0" IsExpanded="False">
+          <Expander x:Name="ExpStrip" Header="Метаданные: правка и удаление" Margin="0,4,0,0" IsExpanded="False">
             <StackPanel Margin="8,6,0,6">
-              <CheckBox x:Name="ChkStrip" Content="Удалять выбранные данные" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <TextBlock x:Name="TxtMetaSummary" TextWrapping="Wrap" Margin="0,0,0,4"/>
+              <WrapPanel Margin="0,0,0,8">
+                <Button x:Name="BtnMetaEditor" Content="Редактор метаданных…" Padding="10,3" Margin="0,0,6,0" Click="OnOpenMetaEditor"/>
+                <Button x:Name="BtnMetaReset" Content="Сбросить правки" Padding="10,3" Click="OnResetMeta"/>
+              </WrapPanel>
+              <TextBlock Text="Удаление данных" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <CheckBox x:Name="ChkStrip" Content="Удалять выбранные ниже данные" Margin="0,0,0,4"/>
               <StackPanel Margin="16,0,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkStrip}">
                 <CheckBox x:Name="ChkStripLoc" Content="Геолокация (GPS)" Margin="0,0,0,3"/>
                 <CheckBox x:Name="ChkStripDates" Content="Дата и время создания" Margin="0,0,0,3"/>

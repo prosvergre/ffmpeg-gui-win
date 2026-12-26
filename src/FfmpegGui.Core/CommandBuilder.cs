@@ -90,28 +90,74 @@ public static class CommandBuilder
 
     static void AddMetadata(List<string> a, MediaInfo info, EncodeSettings s)
     {
+        var skip = s.Meta.OverriddenKeys();
         if (!s.StripEnabled)
         {
             a.AddRange(new[] { "-map_metadata", "0" });
-            return;
-        }
-
-        var all = s.StripLocation && s.StripDates && s.StripDevice && s.StripOther && s.StripStreamTags;
-        if (all)
-        {
-            a.AddRange(new[] { "-map_metadata", "-1" });
         }
         else
         {
-            a.AddRange(new[] { "-map_metadata", "0" });
-            RemoveKeys(a, "-metadata", info.GlobalTags, s, false);
-        }
-        RemoveKeys(a, "-metadata:s:v:0", info.VideoTags, s, true);
-        RemoveKeys(a, "-metadata:s:a:0", info.AudioTags, s, true);
+            var all = s.StripLocation && s.StripDates && s.StripDevice && s.StripOther && s.StripStreamTags;
+            if (all)
+            {
+                a.AddRange(new[] { "-map_metadata", "-1" });
+            }
+            else
+            {
+                a.AddRange(new[] { "-map_metadata", "0" });
+                RemoveKeys(a, "-metadata", info.GlobalTags, s, false, skip);
+            }
+            RemoveKeys(a, "-metadata:s:v:0", info.VideoTags, s, true, skip);
+            RemoveKeys(a, "-metadata:s:a:0", info.AudioTags, s, true, skip);
 
-        if (s.StripChapters) a.AddRange(new[] { "-map_chapters", "-1" });
-        // без bitexact muxer подставит тег encoder=Lavf… и «текущую» дату создания
-        if (s.StripDates || s.StripDevice) a.AddRange(new[] { "-fflags", "+bitexact" });
+            if (s.StripChapters) a.AddRange(new[] { "-map_chapters", "-1" });
+            // без bitexact muxer подставит тег encoder=Lavf… и «текущую» дату создания
+            if (s.StripDates || s.StripDevice) a.AddRange(new[] { "-fflags", "+bitexact" });
+        }
+        AddEdits(a, info, s.Meta);
+    }
+
+    /// <summary>Записывает правки метаданных. Подстановки {name} и {date} вычисляются для каждого файла отдельно.</summary>
+    static void AddEdits(List<string> a, MediaInfo info, MetadataEdits m)
+    {
+        void Tag(string option, string key, string value)
+        {
+            a.Add(option);
+            a.Add(key + "=" + value);
+        }
+        void Text(string key, TagEdit e)
+        {
+            if (e.Mode == FieldMode.Set) Tag("-metadata", key, MetadataEdits.ExpandTokens(e.Value, info));
+            else if (e.Mode == FieldMode.Clear) Tag("-metadata", key, "");
+        }
+
+        Text("title", m.Title);
+        Text("artist", m.Artist);
+        Text("comment", m.Comment);
+        Text("description", m.Description);
+        Text("copyright", m.Copyright);
+
+        if (m.ResolveDateUtc(info) is { } utc)
+        {
+            var iso = utc.ToString("yyyy-MM-dd'T'HH:mm:ss'.000000Z'", System.Globalization.CultureInfo.InvariantCulture);
+            Tag("-metadata", "creation_time", iso);
+            Tag("-metadata", "date", utc.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            Tag("-metadata:s:v:0", "creation_time", iso);
+            if (info.HasAudio) Tag("-metadata:s:a:0", "creation_time", iso);
+        }
+
+        var hasEng = info.GlobalTags?.Contains("location-eng", StringComparer.OrdinalIgnoreCase) == true;
+        if (m.LocationMode == FieldMode.Set)
+        {
+            var v = GeoParser.Iso6709(m.Latitude, m.Longitude);
+            Tag("-metadata", "location", v);
+            if (hasEng) Tag("-metadata", "location-eng", v);
+        }
+        else if (m.LocationMode == FieldMode.Clear)
+        {
+            Tag("-metadata", "location", "");
+            if (hasEng) Tag("-metadata", "location-eng", "");
+        }
     }
 
     static bool Selected(TagCategory c, EncodeSettings s, bool streamLevel) => c switch
@@ -123,11 +169,12 @@ public static class CommandBuilder
         _ => false,
     };
 
-    static void RemoveKeys(List<string> a, string option, IReadOnlyList<string>? keys, EncodeSettings s, bool streamLevel)
+    static void RemoveKeys(List<string> a, string option, IReadOnlyList<string>? keys, EncodeSettings s, bool streamLevel, HashSet<string> skip)
     {
         if (keys == null) return;
         foreach (var k in keys)
         {
+            if (skip.Contains(k)) continue;
             if (!Selected(MetadataTags.Classify(k), s, streamLevel)) continue;
             a.Add(option);
             a.Add(k + "="); // пустое значение удаляет тег

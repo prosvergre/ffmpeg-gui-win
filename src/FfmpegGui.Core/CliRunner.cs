@@ -49,6 +49,7 @@ public static class CliRunner
                     return await ProbeAsync(o);
                 case "compress":
                 case "strip":
+                case "meta":
                 case "volume":
                     return await CompressAsync(o);
                 default:

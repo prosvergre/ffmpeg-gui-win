@@ -82,7 +82,7 @@ public static class EncodeQueue
             }
             else if (s.Operation == Operation.StripOnly)
             {
-                if (!s.AnyStripSelected) { job.Fail("Не выбрано, что удалять (раздел «Удаление данных из видео»)"); return; }
+                if (!s.AnyMetadataAction) { job.Fail("Не выбрано, что менять или удалять (раздел «Метаданные»)"); return; }
                 var eff = s.Clone();
                 eff.StripEnabled = true;
                 args = CommandBuilder.BuildCopy(job.Path, part, info, eff, OutputNaming.Container(job.Path, s).Format, null);

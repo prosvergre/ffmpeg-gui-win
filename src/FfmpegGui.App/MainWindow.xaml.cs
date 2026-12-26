@@ -277,9 +277,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_s.Operation == Operation.StripOnly && !_s.AnyStripSelected)
+        if (_s.Operation == Operation.StripOnly && !_s.AnyMetadataAction)
         {
-            MessageBox.Show(this, "Отметьте, что удалять, в разделе «Удаление данных из видео».", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Отметьте, что удалять, или задайте правки в редакторе метаданных (раздел «Метаданные»).", Title, MessageBoxButton.OK, MessageBoxImage.Information);
             ExpStrip.IsExpanded = true;
             return;
         }
@@ -377,6 +377,7 @@ public partial class MainWindow : Window
         TbSuffix.Text = _s.Suffix;
         ChkShift.IsChecked = _s.ShiftFileTimes;
         ChkLowPriority.IsChecked = _s.LowPriority;
+        UpdateMetaSummary();
         CbVolMode.SelectedIndex = (int)_s.VolumeMode;
         SlVolume.Value = Math.Clamp(_s.VolumePercent, 10, 500);
         RbOpCompress.IsChecked = _s.Operation == Operation.Compress;
@@ -414,7 +415,7 @@ public partial class MainWindow : Window
             ChkStrip.IsEnabled = true;
         }
         _prevOp = op;
-        BtnStart.Content = op == Operation.Compress ? "Сжать" : op == Operation.StripOnly ? "Удалить данные" : "Изменить звук";
+        BtnStart.Content = op == Operation.Compress ? "Сжать" : op == Operation.StripOnly ? "Применить метаданные" : "Изменить звук";
     }
 
     void OnVolModeChanged(object sender, SelectionChangedEventArgs e) => UpdateVolPanel();
@@ -520,6 +521,28 @@ public partial class MainWindow : Window
         RefreshProfileList(null);
     }
 
+    // ---------- метаданные ----------
+
+    void UpdateMetaSummary() =>
+        TxtMetaSummary.Text = _s.Meta.IsEmpty ? "Правок метаданных нет." : "Будет изменено: " + _s.Meta.Summary();
+
+    void OnOpenMetaEditor(object sender, RoutedEventArgs e)
+    {
+        var job = JobList.SelectedItems.OfType<JobItem>().FirstOrDefault() ?? _jobs.FirstOrDefault();
+        var w = new MetadataWindow(job?.Info, _s.Meta) { Owner = this };
+        if (w.ShowDialog() == true)
+        {
+            _s.Meta = w.Result;
+            UpdateMetaSummary();
+        }
+    }
+
+    void OnResetMeta(object sender, RoutedEventArgs e)
+    {
+        _s.Meta = new MetadataEdits();
+        UpdateMetaSummary();
+    }
+
     void OnHelp(object sender, RoutedEventArgs e) => new HelpWindow { Owner = this }.Show();
 
     // ---------- подсказки ----------
@@ -560,6 +583,7 @@ public partial class MainWindow : Window
         Tip(ChkNameCodec, Tips.NameCodec);
         Tip(ChkNameBitrate, Tips.NameBitrate);
         Tip(ChkNameParams, Tips.NameParams);
+        Tip(BtnMetaEditor, Tips.MetaEditor);
         Tip(ChkStrip, Tips.StripMaster);
         Tip(ChkStripLoc, Tips.StripLoc);
         Tip(ChkStripDates, Tips.StripDates);

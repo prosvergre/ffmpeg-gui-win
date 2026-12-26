@@ -16,7 +16,7 @@ public static class CliArgs
 {
     static readonly HashSet<string> Commands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "compress", "strip", "volume", "profiles", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
+        "compress", "strip", "meta", "volume", "profiles", "probe", "register", "unregister", "sendto-add", "sendto-remove", "download-ffmpeg", "help",
     };
 
     public const string Help = @"ffmpeg-gui-win — сжатие видео (ffmpeg)
@@ -26,7 +26,7 @@ public static class CliArgs
 
 Команды:
   compress <файлы>     сжать файлы (по умолчанию открывает окно; с --cli — без окна)
-  strip <файлы>        только удалить данные из файлов (без перекодирования, быстро)
+  strip, meta <файлы>  только метаданные: удалить и/или изменить (без перекодирования, быстро)
   volume <файлы>       только изменить громкость (видео не перекодируется)
   profiles             список сохранённых профилей настроек
   probe <файл>         показать информацию о видео
@@ -52,6 +52,12 @@ public static class CliArgs
   --denoise off|light|medium|strong  шумоподавление (hqdn3d)
   --name список        добавить к имени: date,coords,geo,res,codec,bitrate,params (через запятую)
   --strip список       удалить данные: all или gps,dates,device,other,tracks,chapters
+  --title/--author/--comment/--description/--copyright ТЕКСТ  записать тег ({name} — имя файла, {date} — дата съёмки)
+  --clear список       очистить: title,author,comment,description,copyright,location
+  --date "ГГГГ-ММ-ДД ЧЧ:ММ:СС"  задать дату съёмки (по часам компьютера)
+  --shift-date +3:00   сдвинуть дату съёмки (+3:00, -0:30, +3h, -90m)
+  --date-from-file     взять дату съёмки из даты изменения файла
+  --location "40.99, 69.36"  координаты (можно ссылку OSM/Google Maps) или clear
   --strip-metadata     то же, что --strip all
   --out ПАПКА          сохранять в указанную папку
   --beside             сохранять рядом с оригиналом
@@ -64,6 +70,23 @@ public static class CliArgs
 Примечание: exe — оконное приложение, поэтому в cmd используйте  start /wait ffmpeg-gui-win.exe ... --cli
 или запускайте из PowerShell:  Start-Process -Wait -NoNewWindow ...
 ";
+
+    static void ClearFields(MetadataEdits m, string list)
+    {
+        foreach (var it in list.ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (it)
+            {
+                case "title": m.Title.Mode = FieldMode.Clear; break;
+                case "author": m.Artist.Mode = FieldMode.Clear; break;
+                case "comment": m.Comment.Mode = FieldMode.Clear; break;
+                case "description": m.Description.Mode = FieldMode.Clear; break;
+                case "copyright": m.Copyright.Mode = FieldMode.Clear; break;
+                case "location": m.LocationMode = FieldMode.Clear; break;
+                default: throw new ArgumentException($"Неизвестный пункт --clear: {it}");
+            }
+        }
+    }
 
     static void SetStrip(EncodeSettings s, string list)
     {
@@ -136,6 +159,36 @@ public static class CliArgs
                     {
                         case "--cli": o.Headless = true; break;
                         case "--profile": Value(); break;
+                        case "--title": s.Meta.Title.Mode = FieldMode.Set; s.Meta.Title.Value = Value(); break;
+                        case "--author": s.Meta.Artist.Mode = FieldMode.Set; s.Meta.Artist.Value = Value(); break;
+                        case "--comment": s.Meta.Comment.Mode = FieldMode.Set; s.Meta.Comment.Value = Value(); break;
+                        case "--description": s.Meta.Description.Mode = FieldMode.Set; s.Meta.Description.Value = Value(); break;
+                        case "--copyright": s.Meta.Copyright.Mode = FieldMode.Set; s.Meta.Copyright.Value = Value(); break;
+                        case "--clear": ClearFields(s.Meta, Value()); break;
+                        case "--date":
+                            if (!DateTime.TryParse(Value(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dtv))
+                                throw new ArgumentException("Дата в формате ГГГГ-ММ-ДД ЧЧ:ММ:СС");
+                            s.Meta.DateMode = DateMode.Set;
+                            s.Meta.DateLocal = dtv;
+                            break;
+                        case "--shift-date":
+                            if (!MetadataEdits.TryParseShift(Value(), out var shiftv))
+                                throw new ArgumentException("Сдвиг даты: например +3:00, -0:30, +3h, -90m");
+                            s.Meta.DateMode = DateMode.Shift;
+                            s.Meta.ShiftMinutes = shiftv;
+                            break;
+                        case "--date-from-file": s.Meta.DateMode = DateMode.FromFile; break;
+                        case "--location":
+                            var locv = Value();
+                            if (locv.Equals("clear", StringComparison.OrdinalIgnoreCase)) s.Meta.LocationMode = FieldMode.Clear;
+                            else if (GeoParser.TryParse(locv, out var glat, out var glon, out var gerr))
+                            {
+                                s.Meta.LocationMode = FieldMode.Set;
+                                s.Meta.Latitude = glat;
+                                s.Meta.Longitude = glon;
+                            }
+                            else throw new ArgumentException(gerr);
+                            break;
                         case "--run": o.AutoRun = true; break;
                         case "--mode":
                             s.Mode = Value().ToLowerInvariant() switch
@@ -214,7 +267,7 @@ public static class CliArgs
             if (o.Command == "" && o.Files.Count > 0) o.Command = "compress";
             if (o.Command == "compress") s.Operation = profileOp ?? Operation.Compress;
             else if (o.Command == "" && profileOp != null) s.Operation = profileOp.Value;
-            else if (o.Command == "strip") s.Operation = Operation.StripOnly;
+            else if (o.Command is "strip" or "meta") s.Operation = Operation.StripOnly;
             else if (o.Command == "volume") s.Operation = Operation.Volume;
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)

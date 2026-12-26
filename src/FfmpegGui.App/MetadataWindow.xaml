@@ -1,0 +1,80 @@
+<Window x:Class="FfmpegGui.App.MetadataWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Редактор метаданных" Width="780" Height="760" MinWidth="660" MinHeight="520"
+        WindowStartupLocation="CenterOwner">
+  <DockPanel Margin="10">
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+      <Button Content="Сбросить все правки" Padding="12,4" Click="OnResetAll"/>
+      <Button Content="Применить" IsDefault="True" Padding="20,4" Margin="6,0,0,0" Click="OnApply"/>
+      <Button Content="Отмена" IsCancel="True" Padding="14,4" Margin="6,0,0,0"/>
+    </StackPanel>
+    <TextBlock x:Name="TxtHeader" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/>
+    <TabControl>
+      <TabItem Header="Основное">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8">
+            <GroupBox Header="Описание файла" Padding="6">
+              <StackPanel>
+                <StackPanel x:Name="FieldsPanel"/>
+                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11"
+                           Text="В текстах можно использовать подстановки: {name} — имя файла, {date} — дата съёмки (гггг-мм-дд). Правки применяются ко всем файлам в очереди; поле, которое вы не меняли, остаётся как есть."/>
+              </StackPanel>
+            </GroupBox>
+
+            <GroupBox Header="Дата и время съёмки" Padding="6" Margin="0,6,0,0">
+              <StackPanel>
+                <TextBlock x:Name="TxtCurDate"/>
+                <ComboBox x:Name="CbDateMode" Margin="0,4,0,4" SelectionChanged="OnDateModeChanged"/>
+                <StackPanel x:Name="PanDateSet" Orientation="Horizontal" Margin="0,0,0,4">
+                  <DatePicker x:Name="DpDate" Width="150"/>
+                  <TextBox x:Name="TbTime" Width="90" Margin="8,0,0,0" VerticalContentAlignment="Center"/>
+                  <TextBlock Text="  часы:минуты:секунды" VerticalAlignment="Center" Foreground="Gray"/>
+                </StackPanel>
+                <StackPanel x:Name="PanDateShift" Orientation="Horizontal" Margin="0,0,0,4">
+                  <TextBlock Text="Сдвиг (например +3:00 или -0:30): " VerticalAlignment="Center"/>
+                  <TextBox x:Name="TbShift" Width="90" VerticalContentAlignment="Center"/>
+                </StackPanel>
+                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11"
+                           Text="Время вводится по часам вашего компьютера, в файле оно хранится в UTC. «Сдвинуть» удобно, если на камере был неверный часовой пояс: сдвиг считается отдельно для каждого файла от его собственной даты."/>
+              </StackPanel>
+            </GroupBox>
+
+            <GroupBox Header="Место съёмки" Padding="6" Margin="0,6,0,0">
+              <StackPanel>
+                <TextBlock x:Name="TxtCurLoc"/>
+                <WrapPanel Margin="0,6,0,6">
+                  <Button Content="Открыть на OpenStreetMap" Padding="10,3" Margin="0,0,6,0" Click="OnOpenOsm"/>
+                  <Button Content="Открыть в Google Maps" Padding="10,3" Click="OnOpenGoogle"/>
+                </WrapPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="Широта: " VerticalAlignment="Center"/>
+                  <TextBox x:Name="TbLat" Grid.Column="1" TextChanged="OnLatLonChanged" VerticalContentAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Text="  Долгота: " VerticalAlignment="Center"/>
+                  <TextBox x:Name="TbLon" Grid.Column="3" TextChanged="OnLatLonChanged" VerticalContentAlignment="Center"/>
+                </Grid>
+                <TextBlock Text="Или вставьте ссылку на карту / координаты:" Margin="0,8,0,2"/>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Из буфера обмена" Padding="10,2" Margin="6,0,0,0" Click="OnPasteClipboard"/>
+                  <TextBox x:Name="TbPaste" TextChanged="OnPasteChanged" VerticalContentAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="TxtGeoStatus" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                <CheckBox x:Name="ChkClearLoc" Content="Удалить координаты из файла" Margin="0,6,0,0"/>
+                <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,6,0,0"
+                           Text="Как выбрать точку: откройте карту кнопкой выше, найдите нужное место, щёлкните по нему правой кнопкой мыши и выберите «Центрировать карту здесь» (OpenStreetMap) или просто кликните (Google Maps). Скопируйте адрес из адресной строки браузера и вставьте в поле выше: широта и долгота подставятся сами. Принимаются ссылки OSM и Google Maps, «40.9954, 69.3646», «40.9954N 69.3646E» и запись ISO 6709."/>
+              </StackPanel>
+            </GroupBox>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Все теги файла (просмотр)">
+        <TextBox x:Name="TbAllTags" IsReadOnly="True" IsReadOnlyCaretVisible="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12" Padding="6"/>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

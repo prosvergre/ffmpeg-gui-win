@@ -105,7 +105,7 @@ public static class OutputNaming
 
     static string ParamsToken(EncodeSettings s, Engine engine)
     {
-        if (s.Operation == Operation.StripOnly) return "strip";
+        if (s.Operation == Operation.StripOnly) return "meta";
         if (s.Operation == Operation.Volume)
             return s.VolumeMode switch { VolumeMode.LoudNorm => "loudnorm", VolumeMode.DynNorm => "dynaudnorm", _ => $"vol{s.VolumePercent}" };
         var q = engine == Engine.Gpu ? s.GpuQuality : s.Quality;
@@ -150,7 +150,7 @@ public static class OutputNaming
 
         var name = Path.GetFileNameWithoutExtension(input);
         if (parts.Count > 0) name += "_" + string.Join("_", parts.Select(Sanitize));
-        var suffix = s.Operation switch { Operation.StripOnly => "_clean", Operation.Volume => "_vol", _ => s.Suffix };
+        var suffix = s.Operation switch { Operation.StripOnly => "_meta", Operation.Volume => "_vol", _ => s.Suffix };
         name = Sanitize(name + suffix);
         if (name.Length > 200) name = name[..200];
 

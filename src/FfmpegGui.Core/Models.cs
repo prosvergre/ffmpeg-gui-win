@@ -24,16 +24,28 @@ public sealed class EncodeSettings
     /// <summary>Запускать ffmpeg с пониженным приоритетом, чтобы компьютер не тормозил.</summary>
     public bool LowPriority { get; set; } = true;
 
+    /// <summary>Правки метаданных (название, автор, дата, координаты…).</summary>
+    public MetadataEdits Meta { get; set; } = new();
+
+    [JsonIgnore]
+    public bool AnyMetadataAction => AnyStripSelected || !Meta.IsEmpty;
+
     [JsonIgnore]
     public bool AnyStripSelected => StripLocation || StripDates || StripDevice || StripOther || StripStreamTags || StripChapters;
 
-    public EncodeSettings Clone() => (EncodeSettings)MemberwiseClone();
+    public EncodeSettings Clone()
+    {
+        var c = (EncodeSettings)MemberwiseClone();
+        c.Meta = Meta.Clone();
+        return c;
+    }
 
     /// <summary>Копирует все настройки (включая режим работы) из другого набора.</summary>
     public void CopyFrom(EncodeSettings other)
     {
         foreach (var p in typeof(EncodeSettings).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
             if (p.CanRead && p.CanWrite) p.SetValue(this, p.GetValue(other));
+        Meta = other.Meta.Clone();
     }
 
     public EncodeMode Mode { get; set; } = EncodeMode.Cpu;
@@ -79,7 +91,9 @@ public sealed record MediaInfo(
     string Path, double DurationSec, int Width, int Height, int Rotation,
     double Fps, string CodecName, string PixFmt, long VideoBitrate, bool HasAudio, long SizeBytes,
     DateTime? CreationUtc = null, double? Latitude = null, double? Longitude = null,
-    IReadOnlyList<string>? GlobalTags = null, IReadOnlyList<string>? VideoTags = null, IReadOnlyList<string>? AudioTags = null)
+    IReadOnlyList<string>? GlobalTags = null, IReadOnlyList<string>? VideoTags = null, IReadOnlyList<string>? AudioTags = null,
+    IReadOnlyDictionary<string, string>? GlobalTagValues = null, IReadOnlyDictionary<string, string>? VideoTagValues = null,
+    IReadOnlyDictionary<string, string>? AudioTagValues = null)
 {
     public bool Swapped => Math.Abs(Rotation) % 180 == 90;
     public int DisplayWidth => Swapped ? Height : Width;
