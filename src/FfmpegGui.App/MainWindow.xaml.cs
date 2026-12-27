@@ -41,7 +41,9 @@ public partial class MainWindow : Window
     const string NoProfile = "— без профиля —";
     List<Profile> _profiles = new();
     bool _profileSuppress;
-    bool _running, _restart, _uiReady, _stripBackup;
+    bool _running, _restart, _uiReady, _stripBackup, _estimating;
+    CancellationTokenSource? _estCts;
+    double _smoothThroughput;
     Operation _prevOp = Operation.Compress;
 
     public MainWindow(CliOptions opts, bool primary)
@@ -53,6 +55,7 @@ public partial class MainWindow : Window
         var v = Assembly.GetExecutingAssembly().GetName().Version;
         Title = $"ffmpeg-gui-win {v?.ToString(3)}";
         JobList.ItemsSource = _jobs;
+        RestoreWindowState();
 
         _timer.Tick += (_, _) => UpdateOverall();
         _debounce.Tick += (_, _) => { _debounce.Stop(); _ = RunPendingAsync(); };
@@ -62,6 +65,7 @@ public partial class MainWindow : Window
         LoadProfiles(null);
         Loaded += async (_, _) =>
         {
+            UpdateExifStatus();
             if (_primary) _ = PipeLoopAsync();
             AddFiles(_opts.Files);
             await InitFfmpegAsync();
@@ -258,7 +262,11 @@ public partial class MainWindow : Window
     }
 
 
-    void OnCancel(object sender, RoutedEventArgs e) => _cts?.Cancel();
+    void OnCancel(object sender, RoutedEventArgs e)
+    {
+        _cts?.Cancel();
+        _estCts?.Cancel();
+    }
 
     async Task RunPendingAsync()
     {
@@ -315,8 +323,9 @@ public partial class MainWindow : Window
 
     void UpdateButtons()
     {
-        BtnStart.IsEnabled = !_running;
-        BtnCancel.IsEnabled = _running;
+        BtnStart.IsEnabled = !_running && !_estimating;
+        BtnCancel.IsEnabled = _running || _estimating;
+        BtnEstimate.IsEnabled = !_running && !_estimating;
         SettingsPanel.IsEnabled = !_running;
         BtnAdd.IsEnabled = true;
     }
@@ -332,7 +341,176 @@ public partial class MainWindow : Window
         OverallBar.Value = _jobs.Average(j => j.State == JobState.Done ? 100 : j.Percent);
         var done = _jobs.Count(j => j.State == JobState.Done);
         var failed = _jobs.Count(j => j.State == JobState.Failed);
-        OverallText.Text = $"Готово {done} из {_jobs.Count}" + (failed > 0 ? $", ошибок: {failed}" : "");
+        var text = $"Готово {done} из {_jobs.Count}" + (failed > 0 ? $", ошибок: {failed}" : "");
+
+        if (_running)
+        {
+            // оценка остатка: сколько секунд видео осталось обработать / суммарная скорость работающих сейчас задач
+            double remaining = 0, throughput = 0;
+            foreach (var j in _jobs)
+            {
+                if (j.State is JobState.Done or JobState.Failed or JobState.Cancelled) continue;
+                var dur = j.Info?.DurationSec ?? 0;
+                if (dur <= 0) continue;
+                remaining += dur * (1 - (j.State == JobState.Running ? j.Percent / 100 : 0));
+                if (j.State == JobState.Running && j.Speed > 0) throughput += j.Speed;
+            }
+            if (throughput > 0)
+            {
+                _smoothThroughput = _smoothThroughput <= 0 ? throughput : _smoothThroughput * 0.7 + throughput * 0.3;
+                text += "  ·  осталось ≈ " + Format.Duration(TimeSpan.FromSeconds(remaining / _smoothThroughput));
+            }
+        }
+        else
+        {
+            _smoothThroughput = 0;
+        }
+
+        var th = ThermalGuard.Status;
+        if (!string.IsNullOrEmpty(th)) text += "  ·  " + th;
+        OverallText.Text = text;
+    }
+
+    // ---------- оценка размера ----------
+
+    async void OnEstimate(object sender, RoutedEventArgs e)
+    {
+        if (_ff == null || _running || _estimating) return;
+        ReadFromUi();
+        var targets = _jobs.Where(j => j.State != JobState.Running).ToList();
+        if (targets.Count == 0) return;
+
+        _estimating = true;
+        _estCts = new CancellationTokenSource();
+        var ct = _estCts.Token;
+        UpdateButtons();
+        var i = 0;
+        try
+        {
+            foreach (var job in targets)
+            {
+                i++;
+                OverallText.Text = $"Оценка размера: файл {i} из {targets.Count}…";
+                job.EstimateText = "оценка…";
+                job.Info ??= await Probe.RunAsync(_ff.Ffprobe, job.Path, ct);
+                job.EstimateText = job.Info == null
+                    ? "не удалось прочитать"
+                    : await SizeEstimator.TextAsync(_ff, job.Info, _s, _gpu, ct);
+            }
+            OverallText.Text = "Оценка готова (по пробным фрагментам, точность порядка ±15–25%)";
+        }
+        catch (OperationCanceledException)
+        {
+            foreach (var job in targets.Where(j => j.EstimateText == "оценка…")) job.EstimateText = "";
+            OverallText.Text = "Оценка отменена";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _estimating = false;
+            _estCts?.Dispose();
+            _estCts = null;
+            UpdateButtons();
+        }
+    }
+
+    // ---------- охлаждение ----------
+
+    void OnThermalModeChanged(object sender, SelectionChangedEventArgs e) => UpdateThermalPanels();
+
+    void UpdateThermalPanels()
+    {
+        if (PanThermalAuto == null) return;
+        PanThermalAuto.Visibility = CbThermalMode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    async void OnThermalProbe(object sender, RoutedEventArgs e)
+    {
+        BtnThermalProbe.IsEnabled = false;
+        TxtThermalProbe.Text = "Проверка…";
+        try { TxtThermalProbe.Text = await Task.Run(TemperatureProbe.Diagnose); }
+        catch (Exception ex) { TxtThermalProbe.Text = ex.Message; }
+        BtnThermalProbe.IsEnabled = true;
+    }
+
+    // ---------- ExifTool ----------
+
+    async void UpdateExifStatus()
+    {
+        var path = ExifToolLocator.Find();
+        if (path == null)
+        {
+            TxtExif.Text = "ExifTool не установлен (понадобится для модели камеры и объектива).";
+            return;
+        }
+        try
+        {
+            var r = await ProcessUtil.RunAsync(path, new[] { "-ver" }, TimeSpan.FromSeconds(15));
+            TxtExif.Text = $"ExifTool {r.Stdout.Trim()}: {path}";
+        }
+        catch
+        {
+            TxtExif.Text = "ExifTool найден, но не запускается: " + path;
+        }
+    }
+
+    async void OnDownloadExif(object sender, RoutedEventArgs e)
+    {
+        BtnExif.IsEnabled = false;
+        try
+        {
+            var pr = new Progress<(string Message, double Percent)>(p => TxtExif.Text = $"{p.Message} {p.Percent:0}%");
+            await ExifToolLocator.DownloadAsync(pr, CancellationToken.None);
+            UpdateExifStatus();
+        }
+        catch (Exception ex)
+        {
+            TxtExif.Text = "Не удалось скачать ExifTool: " + ex.Message;
+        }
+        finally
+        {
+            BtnExif.IsEnabled = true;
+        }
+    }
+
+    // ---------- состояние окна ----------
+
+    void RestoreWindowState()
+    {
+        var ui = UiStateStore.Load();
+        if (!ui.Valid || ui.Width < 500 || ui.Height < 350) return;
+        var vl = SystemParameters.VirtualScreenLeft;
+        var vt = SystemParameters.VirtualScreenTop;
+        var vw = SystemParameters.VirtualScreenWidth;
+        var vh = SystemParameters.VirtualScreenHeight;
+        Width = Math.Min(ui.Width, vw);
+        Height = Math.Min(ui.Height, vh);
+        var onScreen = ui.Left + 100 > vl && ui.Left < vl + vw - 100 && ui.Top >= vt - 10 && ui.Top < vt + vh - 100;
+        if (onScreen)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = ui.Left;
+            Top = ui.Top;
+        }
+        if (ui.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    void SaveWindowState()
+    {
+        var b = RestoreBounds;
+        if (b.IsEmpty) return;
+        UiStateStore.Save(new UiState
+        {
+            Valid = true,
+            Left = b.Left,
+            Top = b.Top,
+            Width = b.Width,
+            Height = b.Height,
+            Maximized = WindowState == WindowState.Maximized,
+        });
     }
 
     // ---------- настройки <-> UI ----------
@@ -378,6 +556,17 @@ public partial class MainWindow : Window
         ChkShift.IsChecked = _s.ShiftFileTimes;
         ChkLowPriority.IsChecked = _s.LowPriority;
         UpdateMetaSummary();
+        var cores = Math.Min(Environment.ProcessorCount, 64);
+        SlMaxCores.Maximum = SlMinCores.Maximum = cores;
+        CbThermalMode.ItemsSource = new[] { "Постоянный лимит ядер", "Автоматически по температуре" };
+        CbThermalSource.ItemsSource = new[] { "Автоопределение", "LibreHardwareMonitor", "OpenHardwareMonitor", "Windows (тепловые зоны)" };
+        ChkThermal.IsChecked = _s.ThermalEnabled;
+        CbThermalMode.SelectedIndex = (int)_s.ThermalMode;
+        SlMaxCores.Value = _s.ThermalMaxCores > 0 ? Math.Clamp(_s.ThermalMaxCores, 1, cores) : cores;
+        SlMinCores.Value = Math.Clamp(_s.ThermalMinCores, 1, cores);
+        SlTempLimit.Value = Math.Clamp(_s.ThermalLimitC, 60, 100);
+        CbThermalSource.SelectedIndex = (int)_s.ThermalSource;
+        UpdateThermalPanels();
         CbVolMode.SelectedIndex = (int)_s.VolumeMode;
         SlVolume.Value = Math.Clamp(_s.VolumePercent, 10, 500);
         RbOpCompress.IsChecked = _s.Operation == Operation.Compress;
@@ -584,6 +773,14 @@ public partial class MainWindow : Window
         Tip(ChkNameBitrate, Tips.NameBitrate);
         Tip(ChkNameParams, Tips.NameParams);
         Tip(BtnMetaEditor, Tips.MetaEditor);
+        Tip(BtnEstimate, Tips.Estimate);
+        Tip(BtnExif, Tips.Exif);
+        Tip(ChkThermal, Tips.Thermal);
+        Tip(LblThermalMode, Tips.ThermalMode); Tip(CbThermalMode, Tips.ThermalMode);
+        Tip(LblMaxCores, Tips.ThermalCores); Tip(SlMaxCores, Tips.ThermalCores);
+        Tip(LblTempLimit, Tips.ThermalLimit); Tip(SlTempLimit, Tips.ThermalLimit);
+        Tip(LblMinCores, Tips.ThermalMin); Tip(SlMinCores, Tips.ThermalMin);
+        Tip(LblThermalSource, Tips.ThermalSource); Tip(CbThermalSource, Tips.ThermalSource);
         Tip(ChkStrip, Tips.StripMaster);
         Tip(ChkStripLoc, Tips.StripLoc);
         Tip(ChkStripDates, Tips.StripDates);
@@ -623,6 +820,12 @@ public partial class MainWindow : Window
         _s.Operation = CurrentOperation();
         _s.StripEnabled = _s.Operation == Operation.StripOnly ? _stripBackup : ChkStrip.IsChecked == true;
         _s.LowPriority = ChkLowPriority.IsChecked == true;
+        _s.ThermalEnabled = ChkThermal.IsChecked == true;
+        _s.ThermalMode = (ThermalMode)Math.Max(0, CbThermalMode.SelectedIndex);
+        _s.ThermalMaxCores = (int)SlMaxCores.Value >= (int)SlMaxCores.Maximum ? 0 : (int)SlMaxCores.Value;
+        _s.ThermalMinCores = (int)SlMinCores.Value;
+        _s.ThermalLimitC = (int)SlTempLimit.Value;
+        _s.ThermalSource = (ThermalSource)Math.Max(0, CbThermalSource.SelectedIndex);
         _s.VolumeMode = (VolumeMode)Math.Max(0, CbVolMode.SelectedIndex);
         _s.VolumePercent = (int)SlVolume.Value;
         _s.StripLocation = ChkStripLoc.IsChecked == true;
@@ -704,6 +907,8 @@ public partial class MainWindow : Window
             if (r != MessageBoxResult.Yes) { e.Cancel = true; return; }
             _cts?.Cancel();
         }
+        _estCts?.Cancel();
+        SaveWindowState();
         ReadFromUi();
         SettingsStore.Save(_s);
     }

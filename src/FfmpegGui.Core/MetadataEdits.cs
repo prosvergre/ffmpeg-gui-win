@@ -154,20 +154,52 @@ public static class GeoParser
         return true;
     }
 
-    public static bool TryParse(string? input, out double lat, out double lon, out string error)
+    public static bool TryParse(string? input, out double lat, out double lon, out string error) =>
+        TryParse(input, out lat, out lon, out error, out _);
+
+    /// <summary>
+    /// В ссылках карт обычно два набора координат: центр карты (куда пользователь сдвинул карту) и маркер (старое место).
+    /// Новым считаем центр карты; note поясняет, что именно взято.
+    /// </summary>
+    public static bool TryParse(string? input, out double lat, out double lon, out string error, out string note)
     {
         lat = lon = 0;
         error = "";
+        note = "";
         var s = (input ?? "").Trim();
         if (s.Length == 0) { error = "Пусто"; return false; }
         try { s = Uri.UnescapeDataString(s); } catch { }
 
+        // OpenStreetMap: #map=zoom/центр_широта/центр_долгота и ?mlat=&mlon= (маркер)
+        var osmCenter = Regex.Match(s, $@"#map=\d+(?:\.\d+)?/({Num})/({Num})");
+        var osmMarker = Regex.Match(s, $@"[?&]mlat=({Num})&(?:amp;)?mlon=({Num})");
+        if (osmCenter.Success)
+        {
+            note = "центр карты" + OtherNote(osmMarker, osmCenter, "маркер");
+            return Finish(osmCenter.Groups[1].Value, osmCenter.Groups[2].Value, 1, 1, out lat, out lon, out error);
+        }
+        if (osmMarker.Success)
+        {
+            note = "маркер";
+            return Finish(osmMarker.Groups[1].Value, osmMarker.Groups[2].Value, 1, 1, out lat, out lon, out error);
+        }
+
+        // Google Maps: @широта,долгота,zoom — центр карты; !3d…!4d… — метка места
+        var gCenter = Regex.Match(s, $@"@({Num}),({Num})");
+        var gPlace = Regex.Match(s, $@"!3d({Num})!4d({Num})");
+        if (gCenter.Success)
+        {
+            note = "центр карты" + OtherNote(gPlace, gCenter, "метка");
+            return Finish(gCenter.Groups[1].Value, gCenter.Groups[2].Value, 1, 1, out lat, out lon, out error);
+        }
+        if (gPlace.Success)
+        {
+            note = "метка места";
+            return Finish(gPlace.Groups[1].Value, gPlace.Groups[2].Value, 1, 1, out lat, out lon, out error);
+        }
+
         Match m;
-        if ((m = Regex.Match(s, $@"[?&]mlat=({Num})&(?:amp;)?mlon=({Num})")).Success ||
-            (m = Regex.Match(s, $@"#map=\d+(?:\.\d+)?/({Num})/({Num})")).Success ||
-            (m = Regex.Match(s, $@"!3d({Num})!4d({Num})")).Success ||
-            (m = Regex.Match(s, $@"@({Num}),({Num})")).Success ||
-            (m = Regex.Match(s, $@"[?&](?:q|ll|query|center)=({Num}),\s*({Num})")).Success ||
+        if ((m = Regex.Match(s, $@"[?&](?:q|ll|query|center)=({Num}),\s*({Num})")).Success ||
             (m = Regex.Match(s, $@"^geo:({Num}),({Num})", RegexOptions.IgnoreCase)).Success ||
             (m = Regex.Match(s, @"^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)")).Success)
         {
@@ -187,6 +219,16 @@ public static class GeoParser
 
         error = "Не удалось распознать координаты. Подойдут ссылка OpenStreetMap или Google Maps либо запись «40.9954, 69.3646».";
         return false;
+    }
+
+    /// <summary>Если в ссылке есть второй набор координат и он отличается от взятого, сообщаем, что он проигнорирован.</summary>
+    static string OtherNote(Match other, Match taken, string otherName)
+    {
+        if (!other.Success) return "";
+        if (TryParseNumber(other.Groups[1].Value, out var a) && TryParseNumber(other.Groups[2].Value, out var b) &&
+            TryParseNumber(taken.Groups[1].Value, out var c) && TryParseNumber(taken.Groups[2].Value, out var d) &&
+            Math.Abs(a - c) < 1e-5 && Math.Abs(b - d) < 1e-5) return "";
+        return $"; {otherName} ({other.Groups[1].Value}, {other.Groups[2].Value}) не учтён — это прежнее место";
     }
 
     static bool Finish(string a, string b, int sa, int sb, out double lat, out double lon, out string error)

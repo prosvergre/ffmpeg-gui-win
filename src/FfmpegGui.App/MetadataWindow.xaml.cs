@@ -173,14 +173,14 @@ public partial class MetadataWindow : Window
     {
         var t = TbPaste.Text;
         if (string.IsNullOrWhiteSpace(t)) return;
-        if (GeoParser.TryParse(t, out var la, out var lo, out var err))
+        if (GeoParser.TryParse(t, out var la, out var lo, out var err, out var note))
         {
             _suppress = true;
             TbLat.Text = Inv(la);
             TbLon.Text = Inv(lo);
             _suppress = false;
             ChkClearLoc.IsChecked = false;
-            SetStatus($"Распознано: {Inv(la)}, {Inv(lo)}", true);
+            SetStatus($"Распознано: {Inv(la)}, {Inv(lo)} (взято: {note})", true);
         }
         else
         {

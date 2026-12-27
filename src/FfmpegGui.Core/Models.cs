@@ -12,6 +12,8 @@ public enum JobState { Pending, Running, Done, Failed, Cancelled }
 public enum DenoiseLevel { Off, Light, Medium, Strong }
 public enum Operation { Compress, StripOnly, Volume }
 public enum VolumeMode { Gain, LoudNorm, DynNorm }
+public enum ThermalMode { Fixed, Auto }
+public enum ThermalSource { Auto, LibreHardwareMonitor, OpenHardwareMonitor, WindowsZones }
 
 /// <summary>Все настройки сжатия. Сохраняются в settings.json рядом с программой.</summary>
 public sealed class EncodeSettings
@@ -23,6 +25,15 @@ public sealed class EncodeSettings
     public int VolumePercent { get; set; } = 150;
     /// <summary>Запускать ffmpeg с пониженным приоритетом, чтобы компьютер не тормозил.</summary>
     public bool LowPriority { get; set; } = true;
+
+    // Охлаждение процессора: ограничение числа ядер для ffmpeg
+    public bool ThermalEnabled { get; set; }
+    public ThermalMode ThermalMode { get; set; } = ThermalMode.Auto;
+    /// <summary>Максимум ядер (0 = все). В режиме Fixed — постоянный лимит, в Auto — верхняя граница.</summary>
+    public int ThermalMaxCores { get; set; }
+    public int ThermalMinCores { get; set; } = 1;
+    public int ThermalLimitC { get; set; } = 85;
+    public ThermalSource ThermalSource { get; set; } = ThermalSource.Auto;
 
     /// <summary>Правки метаданных (название, автор, дата, координаты…).</summary>
     public MetadataEdits Meta { get; set; } = new();
@@ -148,6 +159,12 @@ public sealed class JobItem : INotifyPropertyChanged
     string _etaText = "";
     public string EtaText { get => _etaText; set => Set(ref _etaText, value); }
 
+    string _estimateText = "";
+    public string EstimateText { get => _estimateText; set => Set(ref _estimateText, value); }
+
+    /// <summary>Текущая скорость кодирования (в «реальных секундах видео» за секунду).</summary>
+    public double Speed { get; set; }
+
     string _resultText = "";
     public string ResultText { get => _resultText; set => Set(ref _resultText, value); }
 
@@ -178,6 +195,17 @@ public static class Format
         bytes >= 1073741824L ? $"{bytes / 1073741824.0:0.##} ГБ" :
         bytes >= 1048576L ? $"{bytes / 1048576.0:0.#} МБ" :
         $"{bytes / 1024.0:0} КБ";
+
+    /// <summary>«≈ 148 МБ (128–168)».</summary>
+    public static string EstimateRange(double low, double mid, double high)
+    {
+        double unit = 1024.0;
+        var name = "КБ";
+        var f = "0";
+        if (mid >= 1073741824.0) { unit = 1073741824.0; name = "ГБ"; f = "0.##"; }
+        else if (mid >= 1048576.0) { unit = 1048576.0; name = "МБ"; f = "0.#"; }
+        return $"≈ {(mid / unit).ToString(f)} {name} ({(low / unit).ToString(f)}–{(high / unit).ToString(f)})";
+    }
 
     public static string Duration(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";

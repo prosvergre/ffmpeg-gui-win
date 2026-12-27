@@ -52,6 +52,7 @@
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
             <GridViewColumn Header="Осталось" Width="70" DisplayMemberBinding="{Binding EtaText}"/>
+            <GridViewColumn Header="Оценка размера" Width="200" DisplayMemberBinding="{Binding EstimateText}"/>
             <GridViewColumn Header="Результат" Width="190" DisplayMemberBinding="{Binding ResultText}"/>
           </GridView>
         </ListView.View>
@@ -166,6 +167,10 @@
                 <Button x:Name="BtnMetaEditor" Content="Редактор метаданных…" Padding="10,3" Margin="0,0,6,0" Click="OnOpenMetaEditor"/>
                 <Button x:Name="BtnMetaReset" Content="Сбросить правки" Padding="10,3" Click="OnResetMeta"/>
               </WrapPanel>
+              <WrapPanel Margin="0,0,0,8">
+                <Button x:Name="BtnExif" Content="Скачать ExifTool" Padding="10,3" Margin="0,0,6,0" Click="OnDownloadExif"/>
+                <TextBlock x:Name="TxtExif" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="Gray"/>
+              </WrapPanel>
               <TextBlock Text="Удаление данных" FontWeight="SemiBold" Margin="0,0,0,4"/>
               <CheckBox x:Name="ChkStrip" Content="Удалять выбранные ниже данные" Margin="0,0,0,4"/>
               <StackPanel Margin="16,0,0,0" IsEnabled="{Binding IsChecked, ElementName=ChkStrip}">
@@ -175,6 +180,28 @@
                 <CheckBox x:Name="ChkStripOther" Content="Прочие теги контейнера" Margin="0,0,0,3"/>
                 <CheckBox x:Name="ChkStripTracks" Content="Метаданные дорожек (название, язык)" Margin="0,0,0,3"/>
                 <CheckBox x:Name="ChkStripChapters" Content="Главы"/>
+              </StackPanel>
+            </StackPanel>
+          </Expander>
+
+          <Expander x:Name="ExpCooling" Header="Охлаждение процессора (ограничение ядер)" Margin="0,4,0,0" IsExpanded="False">
+            <StackPanel Margin="8,6,0,6">
+              <CheckBox x:Name="ChkThermal" Content="Ограничивать число ядер для ffmpeg" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <StackPanel IsEnabled="{Binding IsChecked, ElementName=ChkThermal}">
+                <TextBlock x:Name="LblThermalMode" Text="Режим"/>
+                <ComboBox x:Name="CbThermalMode" Margin="0,2,0,6" SelectionChanged="OnThermalModeChanged"/>
+                <TextBlock x:Name="LblMaxCores" Text="{Binding Value, ElementName=SlMaxCores, StringFormat='Максимум ядер: {0:0}'}"/>
+                <Slider x:Name="SlMaxCores" Minimum="1" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,6"/>
+                <StackPanel x:Name="PanThermalAuto">
+                  <TextBlock x:Name="LblTempLimit" Text="{Binding Value, ElementName=SlTempLimit, StringFormat='Порог температуры: {0:0} °C (гистерезис 5 °C)'}"/>
+                  <Slider x:Name="SlTempLimit" Minimum="60" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,6"/>
+                  <TextBlock x:Name="LblMinCores" Text="{Binding Value, ElementName=SlMinCores, StringFormat='Минимум ядер: {0:0}'}"/>
+                  <Slider x:Name="SlMinCores" Minimum="1" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,6"/>
+                  <TextBlock x:Name="LblThermalSource" Text="Источник температуры"/>
+                  <ComboBox x:Name="CbThermalSource" Margin="0,2,0,6"/>
+                  <Button x:Name="BtnThermalProbe" Content="Проверить датчик температуры" Padding="10,3" HorizontalAlignment="Left" Click="OnThermalProbe"/>
+                  <TextBlock x:Name="TxtThermalProbe" TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,4,0,0"/>
+                </StackPanel>
               </StackPanel>
             </StackPanel>
           </Expander>
@@ -194,12 +221,13 @@
     <DockPanel Grid.Row="2" Margin="0,8,0,0" LastChildFill="False">
       <Button x:Name="BtnAdd" Content="Добавить файлы…" Padding="12,4" Click="OnAddFiles"/>
       <Button x:Name="BtnClear" Content="Очистить список" Padding="12,4" Margin="6,0,0,0" Click="OnClear"/>
+      <Button x:Name="BtnEstimate" Content="Оценить размер" Padding="12,4" Margin="6,0,0,0" Click="OnEstimate"/>
       <Button x:Name="BtnCancel" DockPanel.Dock="Right" Content="Остановить" Padding="16,4" Margin="6,0,0,0" IsEnabled="False" Click="OnCancel"/>
       <Button x:Name="BtnStart" DockPanel.Dock="Right" Content="Сжать" Padding="24,4" FontWeight="Bold" Click="OnStart"/>
     </DockPanel>
 
     <DockPanel Grid.Row="3" Margin="0,8,0,0">
-      <TextBlock x:Name="OverallText" DockPanel.Dock="Right" Margin="8,0,0,0" MinWidth="150" TextAlignment="Right"/>
+      <TextBlock x:Name="OverallText" DockPanel.Dock="Right" Margin="8,0,0,0" MinWidth="380" TextAlignment="Right" TextWrapping="Wrap"/>
       <ProgressBar x:Name="OverallBar" Minimum="0" Maximum="100" Height="14"/>
     </DockPanel>
   </Grid>

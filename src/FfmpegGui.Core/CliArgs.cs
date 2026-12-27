@@ -65,6 +65,9 @@ public static class CliArgs
   --volume N           громкость в процентах (100 = как в оригинале), для команды volume
   --normalize loudnorm|dynaudnorm  нормализация громкости вместо --volume
   --low-priority / --normal-priority  приоритет процесса ffmpeg (по умолчанию низкий)
+  --max-cores N        ограничить ffmpeg N ядрами процессора
+  --thermal-limit N    автоматически уменьшать число ядер при температуре выше N °C (гистерезис 5 °C)
+  --no-thermal         отключить ограничение по ядрам/температуре
   --no-time-shift      не менять даты результата (иначе: даты оригинала + 1 с)
 
 Примечание: exe — оконное приложение, поэтому в cmd используйте  start /wait ffmpeg-gui-win.exe ... --cli
@@ -220,6 +223,9 @@ public static class CliArgs
                                 var n => throw new ArgumentException($"Неизвестный режим нормализации: {n}"),
                             };
                             break;
+                        case "--max-cores": s.ThermalEnabled = true; s.ThermalMode = ThermalMode.Fixed; s.ThermalMaxCores = Math.Max(1, int.Parse(Value())); break;
+                        case "--thermal-limit": s.ThermalEnabled = true; s.ThermalMode = ThermalMode.Auto; s.ThermalLimitC = Math.Clamp(int.Parse(Value()), 40, 110); break;
+                        case "--no-thermal": s.ThermalEnabled = false; break;
                         case "--low-priority": s.LowPriority = true; break;
                         case "--normal-priority": s.LowPriority = false; break;
                         case "--preset": s.CpuPreset = Value(); break;

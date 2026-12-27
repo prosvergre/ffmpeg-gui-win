@@ -47,7 +47,15 @@ public static class EncodeQueue
                 await ProcessAsync(ff, job, s, engine, gpuOk, ct);
         }
 
-        await Task.WhenAll(engines.Select(e => Task.Run(() => Worker(e))));
+        ThermalGuard.Start(s);
+        try
+        {
+            await Task.WhenAll(engines.Select(e => Task.Run(() => Worker(e))));
+        }
+        finally
+        {
+            ThermalGuard.Stop();
+        }
 
         foreach (var j in q)
         {
@@ -101,6 +109,7 @@ public static class EncodeQueue
             var r = await Encoder.RunAsync(ff.Ffmpeg, info, part, args, s.LowPriority, p =>
             {
                 job.Percent = p.Percent;
+                job.Speed = p.Speed;
                 job.EtaText = p.Eta is { } e ? "≈ " + Format.Duration(e) : "";
             }, ct);
 

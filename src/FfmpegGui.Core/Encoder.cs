@@ -61,6 +61,7 @@ public static class Encoder
         {
             return new EncodeResult { Error = "Не удалось запустить ffmpeg: " + ex.Message };
         }
+        ThermalGuard.Register(p);
         if (lowPriority)
         {
             try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
@@ -71,6 +72,7 @@ public static class Encoder
         using var reg = ct.Register(() => { try { if (!p.HasExited) p.Kill(true); } catch { } });
         await p.WaitForExitAsync(CancellationToken.None);
         p.WaitForExit(); // дочитать потоки вывода
+        ThermalGuard.Unregister(p);
 
         if (ct.IsCancellationRequested)
         {
