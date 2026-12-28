@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -20,6 +22,64 @@ public partial class MetadataWindow : Window
         public string Original = "";
     }
 
+    sealed class FileRow : INotifyPropertyChanged
+    {
+        public string Path { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Current { get; init; } = "";
+        string _text = "";
+        public string Text
+        {
+            get => _text;
+            set
+            {
+                _text = value ?? "";
+                Validate();
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusText)));
+            }
+        }
+        public string StatusText { get; private set; } = "как общие";
+        public bool Valid { get; private set; } = true;
+        public bool HasOverride { get; private set; }
+        public FieldMode Mode { get; private set; } = FieldMode.Keep;
+        public double Lat { get; private set; }
+        public double Lon { get; private set; }
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        void Validate()
+        {
+            var t = _text.Trim();
+            Valid = true;
+            HasOverride = false;
+            Mode = FieldMode.Keep;
+            if (t.Length == 0) { StatusText = "как общие"; return; }
+            if (t.Equals("удалить", StringComparison.OrdinalIgnoreCase) || t.Equals("clear", StringComparison.OrdinalIgnoreCase))
+            {
+                Mode = FieldMode.Clear;
+                HasOverride = true;
+                StatusText = "удалить координаты";
+                return;
+            }
+            if (GeoParser.TryParse(t, out var la, out var lo, out var err, out var note))
+            {
+                Mode = FieldMode.Set;
+                HasOverride = true;
+                Lat = la;
+                Lon = lo;
+                StatusText = $"ок: {MetadataWindow.Inv(la)}, {MetadataWindow.Inv(lo)}" + (note.Length > 0 ? $" ({note})" : "");
+                var norm = $"{MetadataWindow.Inv(la)}, {MetadataWindow.Inv(lo)}";
+                if (t != norm) _text = norm; // ссылка заменяется на числа, чтобы было видно, что разобрано
+            }
+            else
+            {
+                Valid = false;
+                StatusText = "ошибка: " + err;
+            }
+        }
+    }
+
+    readonly ObservableCollection<FileRow> _rows = new();
     readonly MediaInfo? _info;
     MetadataEdits _m;
     readonly List<Field> _fields = new();
@@ -29,7 +89,7 @@ public partial class MetadataWindow : Window
     /// <summary>Итоговые правки (имеет смысл после DialogResult == true).</summary>
     public MetadataEdits Result => _m;
 
-    public MetadataWindow(MediaInfo? info, MetadataEdits current)
+    public MetadataWindow(MediaInfo? info, IReadOnlyList<JobItem> jobs, MetadataEdits current)
     {
         InitializeComponent();
         _info = info;
@@ -49,6 +109,35 @@ public partial class MetadataWindow : Window
         FillDate();
         FillLocation();
         FillAllTags();
+        FillRows(jobs);
+    }
+
+    // ---------- координаты по файлам ----------
+
+    void FillRows(IReadOnlyList<JobItem> jobs)
+    {
+        foreach (var j in jobs)
+        {
+            var cur = j.Info == null ? "?" : j.Info.Latitude is { } la && j.Info.Longitude is { } lo ? $"{Inv(la)}, {Inv(lo)}" : "нет";
+            var row = new FileRow { Path = j.Path, Name = j.Name, Current = cur };
+            if (_m.PerFile.TryGetValue(j.Path, out var own))
+                row.Text = own.Mode == FieldMode.Clear ? "удалить" : $"{Inv(own.Latitude)}, {Inv(own.Longitude)}";
+            _rows.Add(row);
+        }
+        GridFiles.ItemsSource = _rows;
+    }
+
+    void OnRowsPaste(object sender, RoutedEventArgs e)
+    {
+        var t = "";
+        try { if (Clipboard.ContainsText()) t = Clipboard.GetText(); } catch { }
+        if (string.IsNullOrWhiteSpace(t)) return;
+        foreach (var r in GridFiles.SelectedItems.OfType<FileRow>()) r.Text = t.Trim();
+    }
+
+    void OnRowsReset(object sender, RoutedEventArgs e)
+    {
+        foreach (var r in _rows) r.Text = "";
     }
 
     // ---------- текстовые поля ----------
@@ -110,7 +199,7 @@ public partial class MetadataWindow : Window
 
     // ---------- место ----------
 
-    static string Inv(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
+    internal static string Inv(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 
     void FillLocation()
     {
@@ -300,6 +389,17 @@ public partial class MetadataWindow : Window
             return;
         }
         _m.DateMode = mode;
+
+        // индивидуальные координаты
+        if (_rows.FirstOrDefault(r => !r.Valid) is { } bad)
+        {
+            Tabs.SelectedIndex = 1;
+            MessageBox.Show(this, $"Проверьте координаты файла «{bad.Name}» на вкладке «Файлы и координаты».", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _m.PerFile.Clear();
+        foreach (var r in _rows.Where(r => r.HasOverride))
+            _m.PerFile[r.Path] = new PerFileLocation { Mode = r.Mode, Latitude = r.Lat, Longitude = r.Lon };
 
         // текстовые поля
         foreach (var f in _fields)

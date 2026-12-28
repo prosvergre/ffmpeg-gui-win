@@ -66,6 +66,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             UpdateExifStatus();
+            UpdateSensorStatus();
             if (_primary) _ = PipeLoopAsync();
             AddFiles(_opts.Files);
             await InitFfmpegAsync();
@@ -436,6 +437,49 @@ public partial class MainWindow : Window
         BtnThermalProbe.IsEnabled = true;
     }
 
+    // ---------- датчик температуры (LibreHardwareMonitor) ----------
+
+    void UpdateSensorStatus()
+    {
+        TxtSensorTool.Text = !SensorTool.Installed
+            ? "LibreHardwareMonitor не скачан (свободная лицензия, портативный, установка не нужна)."
+            : SensorTool.IsRunning ? "LibreHardwareMonitor запущен." : "LibreHardwareMonitor скачан, но не запущен.";
+        BtnSensorLaunch.IsEnabled = SensorTool.Installed;
+    }
+
+    async void OnDownloadSensor(object sender, RoutedEventArgs e)
+    {
+        BtnSensorDownload.IsEnabled = false;
+        try
+        {
+            var pr = new Progress<(string Message, double Percent)>(p => TxtSensorTool.Text = $"{p.Message} {p.Percent:0}%");
+            await SensorTool.DownloadAsync(pr, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Не удалось скачать LibreHardwareMonitor:\n" + ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            BtnSensorDownload.IsEnabled = true;
+            UpdateSensorStatus();
+        }
+    }
+
+    async void OnLaunchSensor(object sender, RoutedEventArgs e)
+    {
+        var err = SensorTool.Launch();
+        if (err != null)
+        {
+            TxtSensorTool.Text = err;
+            return;
+        }
+        TxtSensorTool.Text = "Запуск… (при запросе UAC подтвердите)";
+        await Task.Delay(5000);
+        UpdateSensorStatus();
+        OnThermalProbe(this, new RoutedEventArgs());
+    }
+
     // ---------- ExifTool ----------
 
     async void UpdateExifStatus()
@@ -559,7 +603,13 @@ public partial class MainWindow : Window
         var cores = Math.Min(Environment.ProcessorCount, 64);
         SlMaxCores.Maximum = SlMinCores.Maximum = cores;
         CbThermalMode.ItemsSource = new[] { "Постоянный лимит ядер", "Автоматически по температуре" };
-        CbThermalSource.ItemsSource = new[] { "Автоопределение", "LibreHardwareMonitor", "OpenHardwareMonitor", "Windows (тепловые зоны)" };
+        CbThermalSource.ItemsSource = new[]
+        {
+            "Автоопределение (LibreHardwareMonitor или OpenHardwareMonitor)",
+            "LibreHardwareMonitor (веб-сервер)",
+            "OpenHardwareMonitor (WMI)",
+            "Windows (тепловые зоны, обычно не процессор)",
+        };
         ChkThermal.IsChecked = _s.ThermalEnabled;
         CbThermalMode.SelectedIndex = (int)_s.ThermalMode;
         SlMaxCores.Value = _s.ThermalMaxCores > 0 ? Math.Clamp(_s.ThermalMaxCores, 1, cores) : cores;
@@ -718,7 +768,7 @@ public partial class MainWindow : Window
     void OnOpenMetaEditor(object sender, RoutedEventArgs e)
     {
         var job = JobList.SelectedItems.OfType<JobItem>().FirstOrDefault() ?? _jobs.FirstOrDefault();
-        var w = new MetadataWindow(job?.Info, _s.Meta) { Owner = this };
+        var w = new MetadataWindow(job?.Info, _jobs.ToList(), _s.Meta) { Owner = this };
         if (w.ShowDialog() == true)
         {
             _s.Meta = w.Result;
@@ -781,6 +831,8 @@ public partial class MainWindow : Window
         Tip(LblTempLimit, Tips.ThermalLimit); Tip(SlTempLimit, Tips.ThermalLimit);
         Tip(LblMinCores, Tips.ThermalMin); Tip(SlMinCores, Tips.ThermalMin);
         Tip(LblThermalSource, Tips.ThermalSource); Tip(CbThermalSource, Tips.ThermalSource);
+        Tip(BtnSensorDownload, Tips.SensorTool);
+        Tip(BtnSensorLaunch, Tips.SensorLaunch);
         Tip(ChkStrip, Tips.StripMaster);
         Tip(ChkStripLoc, Tips.StripLoc);
         Tip(ChkStripDates, Tips.StripDates);

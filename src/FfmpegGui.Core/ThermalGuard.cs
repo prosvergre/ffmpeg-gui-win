@@ -1,14 +1,71 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Management;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace FfmpegGui.Core;
 
-/// <summary>Источники температуры процессора. Универсального способа без прав администратора в Windows нет.</summary>
+/// <summary>Источники температуры процессора. В Windows нет универсального способа без вспомогательной программы.</summary>
 public static class TemperatureProbe
 {
-    /// <summary>Датчики LibreHardwareMonitor / OpenHardwareMonitor (программа должна быть запущена, обычно от администратора).</summary>
-    static double? HwMonitor(string ns)
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    public const int WebPort = 8085;
+
+    /// <summary>Встроенный веб-сервер LibreHardwareMonitor / OpenHardwareMonitor: http://127.0.0.1:8085/data.json.</summary>
+    public static double? FromWebServer()
+    {
+        try
+        {
+            var json = Http.GetStringAsync($"http://127.0.0.1:{WebPort}/data.json").GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(json);
+            double? max = null;
+            Walk(doc.RootElement, false, false, ref max);
+            return max;
+        }
+        catch { return null; }
+    }
+
+    static string Prop(JsonElement e, string name)
+    {
+        foreach (var p in e.EnumerateObject())
+            if (p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString();
+        return "";
+    }
+
+    static void Walk(JsonElement e, bool inCpu, bool inTemp, ref double? max)
+    {
+        if (e.ValueKind != JsonValueKind.Object) return;
+        var id = Prop(e, "SensorId");
+        var img = Prop(e, "ImageURL");
+        var text = Prop(e, "Text");
+        var val = Prop(e, "Value");
+
+        var cpu = inCpu || id.Contains("cpu", StringComparison.OrdinalIgnoreCase) || img.Contains("cpu", StringComparison.OrdinalIgnoreCase);
+        var temp = inTemp || id.Contains("/temperature/", StringComparison.OrdinalIgnoreCase) ||
+                   img.Contains("temperature", StringComparison.OrdinalIgnoreCase) ||
+                   text.Contains("temperature", StringComparison.OrdinalIgnoreCase) || text.Contains("температур", StringComparison.OrdinalIgnoreCase);
+        if (cpu && temp && TryParseTemp(val, out var c)) max = max == null ? c : Math.Max(max.Value, c);
+
+        foreach (var p in e.EnumerateObject())
+        {
+            if (!p.Name.Equals("Children", StringComparison.OrdinalIgnoreCase) || p.Value.ValueKind != JsonValueKind.Array) continue;
+            foreach (var child in p.Value.EnumerateArray()) Walk(child, cpu, temp, ref max);
+        }
+    }
+
+    static bool TryParseTemp(string v, out double celsius)
+    {
+        celsius = 0;
+        var m = Regex.Match(v, @"-?\d+(?:[.,]\d+)?");
+        if (!m.Success || !double.TryParse(m.Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var x)) return false;
+        celsius = v.Contains("°F", StringComparison.OrdinalIgnoreCase) ? (x - 32) / 1.8 : x;
+        return celsius is >= 1 and <= 130;
+    }
+
+    static double? HwMonitorWmi(string ns)
     {
         try
         {
@@ -27,10 +84,10 @@ public static class TemperatureProbe
         catch { return null; }
     }
 
-    public static double? FromLibreHardwareMonitor() => HwMonitor(@"root\LibreHardwareMonitor");
-    public static double? FromOpenHardwareMonitor() => HwMonitor(@"root\OpenHardwareMonitor");
+    public static double? FromLibreHardwareMonitorWmi() => HwMonitorWmi(@"root\LibreHardwareMonitor"); // только старые версии
+    public static double? FromOpenHardwareMonitor() => HwMonitorWmi(@"root\OpenHardwareMonitor");
 
-    /// <summary>Счётчик «Thermal Zone Information» (Кельвины). Не требует прав, но на многих ПК показывает не процессор.</summary>
+    /// <summary>Счётчик «Thermal Zone Information» (Кельвины). Это ACPI-зоны материнской платы: чаще всего не процессор.</summary>
     public static double? FromWindowsPerf()
     {
         try
@@ -48,7 +105,6 @@ public static class TemperatureProbe
         catch { return null; }
     }
 
-    /// <summary>ACPI-зоны (десятые доли Кельвина). Обычно нужны права администратора.</summary>
     public static double? FromAcpi()
     {
         try
@@ -66,29 +122,33 @@ public static class TemperatureProbe
         catch { return null; }
     }
 
+    /// <summary>Автоопределение намеренно не использует тепловые зоны Windows: они часто показывают ~30 °C и вводят в заблуждение.</summary>
     public static IEnumerable<(string Name, Func<double?> Read)> Sources(ThermalSource src)
     {
-        var all = new (string, Func<double?>, ThermalSource)[]
+        if (src is ThermalSource.Auto or ThermalSource.LibreHardwareMonitor)
+            yield return ("веб-сервер LibreHardwareMonitor/OpenHardwareMonitor", FromWebServer);
+        if (src is ThermalSource.Auto or ThermalSource.OpenHardwareMonitor)
         {
-            ("LibreHardwareMonitor", FromLibreHardwareMonitor, ThermalSource.LibreHardwareMonitor),
-            ("OpenHardwareMonitor", FromOpenHardwareMonitor, ThermalSource.OpenHardwareMonitor),
-            ("Windows (тепловые зоны)", FromWindowsPerf, ThermalSource.WindowsZones),
-            ("Windows (ACPI)", FromAcpi, ThermalSource.WindowsZones),
-        };
-        foreach (var (n, f, k) in all)
-            if (src == ThermalSource.Auto || src == k) yield return (n, f);
+            yield return ("OpenHardwareMonitor (WMI)", FromOpenHardwareMonitor);
+            yield return ("LibreHardwareMonitor (WMI)", FromLibreHardwareMonitorWmi);
+        }
+        if (src == ThermalSource.WindowsZones)
+        {
+            yield return ("Windows (тепловые зоны)", FromWindowsPerf);
+            yield return ("Windows (ACPI)", FromAcpi);
+        }
     }
 
-    /// <summary>Текст для кнопки «Проверить датчик»: что показывает каждый источник.</summary>
     public static string Diagnose()
     {
         var sb = new StringBuilder();
-        foreach (var (name, read) in Sources(ThermalSource.Auto))
-        {
-            var v = read();
-            sb.AppendLine(v == null ? $"{name}: нет данных" : $"{name}: {v.Value:0.#} °C");
-        }
-        sb.Append("Если значение у источника не похоже на температуру процессора, выберите другой источник или запустите программу мониторинга.");
+        void Line(string name, double? v) => sb.AppendLine(v == null ? $"{name}: нет данных" : $"{name}: {v.Value:0.#} °C");
+        Line($"Веб-сервер датчика (порт {WebPort})", FromWebServer());
+        Line("OpenHardwareMonitor (WMI)", FromOpenHardwareMonitor());
+        Line("LibreHardwareMonitor (WMI)", FromLibreHardwareMonitorWmi());
+        Line("Windows (тепловые зоны), обычно не процессор", FromWindowsPerf());
+        Line("Windows (ACPI)", FromAcpi());
+        sb.Append("Для автоматического режима нужен источник, который показывает температуру процессора.");
         return sb.ToString();
     }
 }
@@ -197,7 +257,7 @@ public static class ThermalGuard
 
             if (t == null)
             {
-                Status = "датчик температуры не найден (ограничение не меняется)";
+                Status = "датчик температуры не найден: запустите LibreHardwareMonitor или OpenHardwareMonitor (ограничение не меняется)";
             }
             else
             {

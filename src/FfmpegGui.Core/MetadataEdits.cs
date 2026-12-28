@@ -14,6 +14,14 @@ public sealed class TagEdit
     public TagEdit Clone() => (TagEdit)MemberwiseClone();
 }
 
+/// <summary>Индивидуальные координаты одного файла (перекрывают общие).</summary>
+public sealed class PerFileLocation
+{
+    public FieldMode Mode { get; set; } = FieldMode.Set; // Set или Clear
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+}
+
 /// <summary>Правки метаданных, которые применяются ко всем файлам очереди.</summary>
 public sealed class MetadataEdits
 {
@@ -33,11 +41,15 @@ public sealed class MetadataEdits
     public double Latitude { get; set; }
     public double Longitude { get; set; }
 
+    /// <summary>Свои координаты у отдельных файлов (по полному пути). Не сохраняется в настройках и профилях.</summary>
+    [JsonIgnore]
+    public Dictionary<string, PerFileLocation> PerFile { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     [JsonIgnore]
     public bool IsEmpty =>
         Title.Mode == FieldMode.Keep && Artist.Mode == FieldMode.Keep && Comment.Mode == FieldMode.Keep &&
         Description.Mode == FieldMode.Keep && Copyright.Mode == FieldMode.Keep &&
-        DateMode == DateMode.Keep && LocationMode == FieldMode.Keep;
+        DateMode == DateMode.Keep && LocationMode == FieldMode.Keep && PerFile.Count == 0;
 
     public MetadataEdits Clone()
     {
@@ -47,6 +59,7 @@ public sealed class MetadataEdits
         c.Comment = Comment.Clone();
         c.Description = Description.Clone();
         c.Copyright = Copyright.Clone();
+        c.PerFile = new Dictionary<string, PerFileLocation>(PerFile, StringComparer.OrdinalIgnoreCase);
         return c;
     }
 
@@ -63,6 +76,7 @@ public sealed class MetadataEdits
             parts.Add(DateMode switch { DateMode.Set => "дата", DateMode.Shift => "сдвиг даты", _ => "дата из файла" });
         if (LocationMode == FieldMode.Set) parts.Add("координаты");
         else if (LocationMode == FieldMode.Clear) parts.Add("координаты (удалить)");
+        if (PerFile.Count > 0) parts.Add($"свои координаты у {PerFile.Count} файл(ов)");
         return string.Join(", ", parts);
     }
 
@@ -76,7 +90,7 @@ public sealed class MetadataEdits
         if (Description.Mode != FieldMode.Keep) h.Add("description");
         if (Copyright.Mode != FieldMode.Keep) h.Add("copyright");
         if (DateMode != DateMode.Keep) { h.Add("creation_time"); h.Add("date"); }
-        if (LocationMode != FieldMode.Keep) { h.Add("location"); h.Add("location-eng"); }
+        if (LocationMode != FieldMode.Keep || PerFile.Count > 0) { h.Add("location"); h.Add("location-eng"); }
         return h;
     }
 

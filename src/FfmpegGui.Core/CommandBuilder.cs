@@ -147,13 +147,22 @@ public static class CommandBuilder
         }
 
         var hasEng = info.GlobalTags?.Contains("location-eng", StringComparer.OrdinalIgnoreCase) == true;
-        if (m.LocationMode == FieldMode.Set)
+        var lmode = m.LocationMode;
+        var lat = m.Latitude;
+        var lon = m.Longitude;
+        if (m.PerFile.TryGetValue(info.Path, out var own)) // индивидуальные координаты перекрывают общие
         {
-            var v = GeoParser.Iso6709(m.Latitude, m.Longitude);
+            lmode = own.Mode;
+            lat = own.Latitude;
+            lon = own.Longitude;
+        }
+        if (lmode == FieldMode.Set)
+        {
+            var v = GeoParser.Iso6709(lat, lon);
             Tag("-metadata", "location", v);
             if (hasEng) Tag("-metadata", "location-eng", v);
         }
-        else if (m.LocationMode == FieldMode.Clear)
+        else if (lmode == FieldMode.Clear)
         {
             Tag("-metadata", "location", "");
             if (hasEng) Tag("-metadata", "location-eng", "");

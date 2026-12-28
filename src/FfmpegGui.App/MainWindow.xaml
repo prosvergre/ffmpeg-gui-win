@@ -201,6 +201,11 @@
                   <ComboBox x:Name="CbThermalSource" Margin="0,2,0,6"/>
                   <Button x:Name="BtnThermalProbe" Content="Проверить датчик температуры" Padding="10,3" HorizontalAlignment="Left" Click="OnThermalProbe"/>
                   <TextBlock x:Name="TxtThermalProbe" TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,4,0,0"/>
+                  <WrapPanel Margin="0,8,0,0">
+                    <Button x:Name="BtnSensorDownload" Content="Скачать LibreHardwareMonitor" Padding="10,3" Margin="0,0,6,4" Click="OnDownloadSensor"/>
+                    <Button x:Name="BtnSensorLaunch" Content="Запустить датчик (от администратора)" Padding="10,3" Margin="0,0,0,4" Click="OnLaunchSensor"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="TxtSensorTool" TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
                 </StackPanel>
               </StackPanel>
             </StackPanel>

@@ -10,7 +10,7 @@
       <Button Content="Отмена" IsCancel="True" Padding="14,4" Margin="6,0,0,0"/>
     </StackPanel>
     <TextBlock x:Name="TxtHeader" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/>
-    <TabControl>
+    <TabControl x:Name="Tabs">
       <TabItem Header="Основное">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="8">
@@ -70,6 +70,25 @@
             </GroupBox>
           </StackPanel>
         </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Файлы и координаты">
+        <DockPanel Margin="8">
+          <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6"
+                     Text="По умолчанию у всех файлов одни и те же координаты (вкладка «Основное»). Чтобы задать отдельную точку, дважды щёлкните ячейку «Свои координаты» и введите координаты или вставьте ссылку на карту (берётся центр карты). Слово «удалить» убирает координаты у этого файла. Пусто означает «как общие»."/>
+          <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+            <Button Content="Вставить из буфера в выбранные строки" Padding="10,3" Margin="0,0,6,0" Click="OnRowsPaste"/>
+            <Button Content="Сбросить индивидуальные" Padding="10,3" Click="OnRowsReset"/>
+          </WrapPanel>
+          <DataGrid x:Name="GridFiles" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                    SelectionMode="Extended" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Файл" Binding="{Binding Name}" IsReadOnly="True" Width="200"/>
+              <DataGridTextColumn Header="Сейчас в файле" Binding="{Binding Current}" IsReadOnly="True" Width="150"/>
+              <DataGridTextColumn Header="Свои координаты" Binding="{Binding Text, UpdateSourceTrigger=LostFocus}" Width="*"/>
+              <DataGridTextColumn Header="Проверка" Binding="{Binding StatusText, Mode=OneWay}" IsReadOnly="True" Width="230"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
       </TabItem>
       <TabItem Header="Все теги файла (просмотр)">
         <TextBox x:Name="TbAllTags" IsReadOnly="True" IsReadOnlyCaretVisible="True" AcceptsReturn="True" TextWrapping="Wrap"
