@@ -36,7 +36,7 @@ public static class SensorTool
                 break;
             }
         }
-        url ?? throw new InvalidOperationException("Не найден архив LibreHardwareMonitor.zip в последнем релизе.");
+        if (url == null) throw new InvalidOperationException("Не найден архив LibreHardwareMonitor.zip в последнем релизе.");
 
         var tmp = Path.Combine(Path.GetTempPath(), "ffmpeg-gui-win-lhm.zip");
         using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
