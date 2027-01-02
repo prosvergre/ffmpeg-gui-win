@@ -4,13 +4,20 @@ namespace FfmpegGui.Core;
 
 public static class EncodeQueue
 {
+    /// <summary>Операции, где видео не перекодируется (копирование потоков).</summary>
+    public static bool IsCopyOp(Operation op) => op is Operation.StripOnly or Operation.Volume or Operation.Cut;
+
     /// <summary>
-    /// Обрабатывает очередь. Сжатие: CPU — один рабочий на CPU, GPU — один на NVENC,
-    /// Both — два параллельно (по одному на каждый движок). Режимы без перекодирования — один рабочий.
+    /// Обрабатывает очередь. Сжатие (и нарезка со сжатием): CPU — один рабочий на CPU, GPU — один на NVENC,
+    /// Both — два параллельно. Режимы без перекодирования — один рабочий.
     /// </summary>
     public static async Task RunAsync(FfmpegPaths ff, IReadOnlyList<JobItem> jobs, EncodeSettings s, GpuInfo gpu, CancellationToken ct)
     {
-        var todo = jobs.Where(j => j.State is JobState.Pending or JobState.Failed or JobState.Cancelled).ToList();
+        var isCut = s.Operation is Operation.Cut or Operation.CutEncode;
+        var todo = jobs
+            .Where(j => j.State is JobState.Pending or JobState.Failed or JobState.Cancelled)
+            .Where(j => !isCut || j.Clips.Count > 0)
+            .ToList();
         foreach (var j in todo)
         {
             j.State = JobState.Pending;
@@ -24,7 +31,7 @@ public static class EncodeQueue
 
         var gpuOk = s.Codec == VideoCodec.H264 ? gpu.H264 : gpu.Hevc;
         var engines = new List<Engine>();
-        if (s.Operation != Operation.Compress)
+        if (IsCopyOp(s.Operation))
         {
             engines.Add(Engine.Cpu);
         }
@@ -69,16 +76,22 @@ public static class EncodeQueue
         job.State = JobState.Running;
         job.Status = "Анализ…";
         job.Percent = 0;
-        job.EngineText = s.Operation != Operation.Compress ? "copy" : engine == Engine.Gpu ? "GPU" : "CPU";
+        job.EngineText = IsCopyOp(s.Operation) ? "copy" : engine == Engine.Gpu ? "GPU" : "CPU";
         try
         {
             var info = job.Info ?? await Probe.RunAsync(ff.Ffprobe, job.Path, ct);
             if (info == null) { job.Fail("Не удалось прочитать видео (ffprobe)"); return; }
             job.Info = info;
 
-            if (s.Operation == Operation.Compress && engine == Engine.Gpu && !gpuOk)
+            if (!IsCopyOp(s.Operation) && engine == Engine.Gpu && !gpuOk)
             {
                 job.Fail("GPU-кодирование недоступно для выбранного кодека (проверьте драйвер NVIDIA)");
+                return;
+            }
+
+            if (s.Operation is Operation.Cut or Operation.CutEncode)
+            {
+                await ProcessCutAsync(ff, job, info, s, engine, ct);
                 return;
             }
 
@@ -143,5 +156,69 @@ public static class EncodeQueue
         {
             job.Fail(ex.Message);
         }
+    }
+
+    /// <summary>Нарезка: каждый клип — отдельный файл. Без перекодирования границы привязываются к ключевым кадрам.</summary>
+    static async Task ProcessCutAsync(FfmpegPaths ff, JobItem job, MediaInfo info, EncodeSettings s, Engine engine, CancellationToken ct)
+    {
+        var encode = s.Operation == Operation.CutEncode;
+        var clips = job.Clips.OrderBy(c => c.Start).ToList();
+        if (clips.Count == 0) { job.Fail("Для этого файла не заданы клипы"); return; }
+
+        IReadOnlyList<double>? keys = null;
+        if (!encode && s.CutSnapToKeyframes)
+        {
+            job.Status = "Поиск ключевых кадров…";
+            keys = await KeyframeIndex.ProbeAsync(ff.Ffprobe, job.Path, ct);
+        }
+        var geo = await OutputNaming.ResolveGeoAsync(info, s, ct);
+        var container = OutputNaming.Container(job.Path, s).Format;
+        long total = 0;
+        var n = clips.Count;
+
+        for (var i = 0; i < n; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var c = clips[i];
+            var start = c.Start;
+            var end = info.DurationSec > 0 ? Math.Min(c.End, info.DurationSec) : c.End;
+            if (keys != null) (start, end) = KeyframeIndex.Snap(keys, start, end, info.DurationSec);
+            var len = end - start;
+            if (len < 0.1) { job.Fail($"Клип {i + 1} слишком короткий"); return; }
+
+            var part = OutputNaming.PartPath(job.Path, s);
+            var clipInfo = info with { DurationSec = len };
+            var args = encode
+                ? CommandBuilder.Build(job.Path, part, info, s, engine)
+                : CommandBuilder.BuildCopy(job.Path, part, info, s, container, null);
+            CommandBuilder.InsertRange(args, start, len, !encode);
+
+            job.Status = $"Клип {i + 1} из {n}…";
+            var idx = i;
+            var r = await Encoder.RunAsync(ff.Ffmpeg, clipInfo, part, args, s.LowPriority, p =>
+            {
+                job.Percent = (idx + p.Percent / 100) / n * 100;
+                job.Speed = p.Speed;
+                job.EtaText = p.Eta is { } e ? "≈ " + Format.Duration(e) : "";
+            }, ct);
+
+            if (r.Cancelled)
+            {
+                job.State = JobState.Cancelled;
+                job.Status = "Отменено";
+                job.EtaText = "";
+                return;
+            }
+            if (!r.Success) { job.Fail($"Клип {i + 1}: {r.Error ?? "неизвестная ошибка"}"); return; }
+
+            job.OutputPath = OutputNaming.Finalize(part, info, s, engine, r.OutputSize, geo, $"clip{i + 1:00}");
+            total += r.OutputSize;
+        }
+
+        job.Percent = 100;
+        job.EtaText = "";
+        job.ResultText = $"{n} клип. → {Format.Size(total)}";
+        job.Status = "Готово";
+        job.State = JobState.Done;
     }
 }

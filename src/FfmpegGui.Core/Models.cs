@@ -10,7 +10,7 @@ public enum AudioMode { Aac, Copy, None }
 public enum Engine { Cpu, Gpu }
 public enum JobState { Pending, Running, Done, Failed, Cancelled }
 public enum DenoiseLevel { Off, Light, Medium, Strong }
-public enum Operation { Compress, StripOnly, Volume }
+public enum Operation { Compress, StripOnly, Volume, Cut, CutEncode }
 public enum VolumeMode { Gain, LoudNorm, DynNorm }
 public enum ThermalMode { Fixed, Auto }
 public enum ThermalSource { Auto, LibreHardwareMonitor, OpenHardwareMonitor, WindowsZones }
@@ -23,6 +23,13 @@ public sealed class EncodeSettings
     public VolumeMode VolumeMode { get; set; } = VolumeMode.Gain;
     /// <summary>Громкость в процентах (100 = как в оригинале).</summary>
     public int VolumePercent { get; set; } = 150;
+    /// <summary>Нарезка без перекодирования: границы клипов по ближайшим ключевым кадрам.</summary>
+    public bool CutSnapToKeyframes { get; set; } = true;
+
+    /// <summary>Положение окна и прочее состояние интерфейса (хранится в том же settings.json).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UiState? Ui { get; set; }
+
     /// <summary>Запускать ffmpeg с пониженным приоритетом, чтобы компьютер не тормозил.</summary>
     public bool LowPriority { get; set; } = true;
 
@@ -48,6 +55,7 @@ public sealed class EncodeSettings
     {
         var c = (EncodeSettings)MemberwiseClone();
         c.Meta = Meta.Clone();
+        c.Ui = null;
         return c;
     }
 
@@ -55,7 +63,7 @@ public sealed class EncodeSettings
     public void CopyFrom(EncodeSettings other)
     {
         foreach (var p in typeof(EncodeSettings).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
-            if (p.CanRead && p.CanWrite) p.SetValue(this, p.GetValue(other));
+            if (p.CanRead && p.CanWrite && p.Name != nameof(Ui)) p.SetValue(this, p.GetValue(other));
         Meta = other.Meta.Clone();
     }
 
@@ -115,6 +123,13 @@ public sealed record MediaInfo(
         $"{VideoBitrate / 1e6:0.#} Мбит/с, {Format.Duration(TimeSpan.FromSeconds(DurationSec))}, {Format.Size(SizeBytes)}";
 }
 
+public sealed class ClipRange
+{
+    public double Start { get; set; }
+    public double End { get; set; }
+    public double Duration => End - Start;
+}
+
 public sealed record FfmpegPaths(string Ffmpeg, string Ffprobe, string Source);
 
 public sealed record GpuInfo(bool H264, bool Hevc, string Message, string Details = "")
@@ -158,6 +173,16 @@ public sealed class JobItem : INotifyPropertyChanged
 
     string _etaText = "";
     public string EtaText { get => _etaText; set => Set(ref _etaText, value); }
+
+    /// <summary>Клипы нарезки этого файла (не сохраняются).</summary>
+    public List<ClipRange> Clips { get; private set; } = new();
+    public double ClipSeconds => Clips.Sum(c => c.Duration);
+    public string ClipsText => Clips.Count == 0 ? "" : $"{Clips.Count} клип. ({Format.Duration(TimeSpan.FromSeconds(ClipSeconds))})";
+    public void SetClips(IEnumerable<ClipRange> clips)
+    {
+        Clips = clips.OrderBy(c => c.Start).ToList();
+        OnPropertyChanged(nameof(ClipsText));
+    }
 
     string _estimateText = "";
     public string EstimateText { get => _estimateText; set => Set(ref _estimateText, value); }

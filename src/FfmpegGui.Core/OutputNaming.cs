@@ -30,7 +30,7 @@ public static class OutputNaming
     /// <summary>Контейнер результата: при сжатии всегда mp4, в режимах без перекодирования — как у оригинала.</summary>
     public static (string Format, string Ext) Container(string input, EncodeSettings s)
     {
-        if (s.Operation == Operation.Compress) return ("mp4", ".mp4");
+        if (s.Operation is Operation.Compress or Operation.CutEncode) return ("mp4", ".mp4");
         return Path.GetExtension(input).ToLowerInvariant() switch
         {
             ".mp4" or ".m4v" => ("mp4", ".mp4"),
@@ -94,7 +94,7 @@ public static class OutputNaming
     {
         int w = info.DisplayWidth, h = info.DisplayHeight;
         var shortSide = Math.Min(w, h);
-        if (s.Operation == Operation.Compress && s.MaxShortSide > 0 && shortSide > s.MaxShortSide)
+        if ((s.Operation is Operation.Compress or Operation.CutEncode) && s.MaxShortSide > 0 && shortSide > s.MaxShortSide)
         {
             var k = (double)s.MaxShortSide / shortSide;
             w = (int)Math.Round(w * k);
@@ -106,6 +106,7 @@ public static class OutputNaming
     static string ParamsToken(EncodeSettings s, Engine engine)
     {
         if (s.Operation == Operation.StripOnly) return "meta";
+        if (s.Operation == Operation.Cut) return "cut";
         if (s.Operation == Operation.Volume)
             return s.VolumeMode switch { VolumeMode.LoudNorm => "loudnorm", VolumeMode.DynNorm => "dynaudnorm", _ => $"vol{s.VolumePercent}" };
         var q = engine == Engine.Gpu ? s.GpuQuality : s.Quality;
@@ -121,9 +122,10 @@ public static class OutputNaming
         return new string(chars);
     }
 
-    public static string FinalPath(string input, MediaInfo info, EncodeSettings s, Engine engine, long outSize, string? geo)
+    public static string FinalPath(string input, MediaInfo info, EncodeSettings s, Engine engine, long outSize, string? geo, string? clipTag = null)
     {
         var parts = new List<string>();
+        if (clipTag != null) parts.Add(clipTag);
         if (s.NameDate)
         {
             var t = info.CreationUtc?.ToLocalTime() ?? File.GetLastWriteTime(input);
@@ -139,7 +141,7 @@ public static class OutputNaming
         }
         if (s.NameCodec)
         {
-            var codec = s.Operation == Operation.Compress
+            var codec = s.Operation is Operation.Compress or Operation.CutEncode
                 ? (s.Codec == VideoCodec.H264 ? "h264" : "h265")
                 : (info.CodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase) ? "h265" : info.CodecName.ToLowerInvariant());
             parts.Add(codec);
@@ -150,7 +152,7 @@ public static class OutputNaming
 
         var name = Path.GetFileNameWithoutExtension(input);
         if (parts.Count > 0) name += "_" + string.Join("_", parts.Select(Sanitize));
-        var suffix = s.Operation switch { Operation.StripOnly => "_meta", Operation.Volume => "_vol", _ => s.Suffix };
+        var suffix = s.Operation switch { Operation.StripOnly => "_meta", Operation.Volume => "_vol", Operation.Cut => "_cut", _ => s.Suffix };
         name = Sanitize(name + suffix);
         if (name.Length > 200) name = name[..200];
 
@@ -163,9 +165,9 @@ public static class OutputNaming
     }
 
     /// <summary>Переименовывает временный файл в итоговый и выставляет даты (оригинал + 1 секунда).</summary>
-    public static string Finalize(string partPath, MediaInfo info, EncodeSettings s, Engine engine, long outSize, string? geo)
+    public static string Finalize(string partPath, MediaInfo info, EncodeSettings s, Engine engine, long outSize, string? geo, string? clipTag = null)
     {
-        var final = FinalPath(info.Path, info, s, engine, outSize, geo);
+        var final = FinalPath(info.Path, info, s, engine, outSize, geo, clipTag);
         File.Move(partPath, final, false);
         if (s.ShiftFileTimes)
         {

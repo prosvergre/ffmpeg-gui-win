@@ -17,8 +17,33 @@ public static class ShellIntegration
 
     static string KeyPath(string ext, string verb) => $@"Software\Classes\SystemFileAssociations\{ext}\shell\{verb}";
 
+    const string OpenWithApp = "ffmpeg-gui-win.exe";
+
+    /// <summary>Добавляет программу в список «Открыть с помощью» для видеофайлов (без смены программы по умолчанию).</summary>
+    public static void RegisterOpenWith(string exe)
+    {
+        using var app = Registry.CurrentUser.CreateSubKey($@"Software\Classes\Applications\{OpenWithApp}");
+        app.SetValue("FriendlyAppName", "ffmpeg-gui-win");
+        using (var cmd = app.CreateSubKey(@"shell\open\command")) cmd.SetValue("", $"\"{exe}\" compress \"%1\"");
+        using (var icon = app.CreateSubKey("DefaultIcon")) icon.SetValue("", $"\"{exe}\",0");
+        using var types = app.CreateSubKey("SupportedTypes");
+        foreach (var ext in VideoExtensions)
+        {
+            types.SetValue(ext, "");
+            using var list = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{ext}\OpenWithList\{OpenWithApp}");
+        }
+    }
+
+    public static void UnregisterOpenWith()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\Applications\{OpenWithApp}", false);
+        foreach (var ext in VideoExtensions)
+            Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{ext}\OpenWithList\{OpenWithApp}", false);
+    }
+
     public static void RegisterContextMenu(string exe)
     {
+        RegisterOpenWith(exe);
         foreach (var ext in VideoExtensions)
         {
             Add(ext, VerbOpen, "Сжать видео… (ffmpeg-gui-win)", $"\"{exe}\" compress \"%1\"", exe);
@@ -37,6 +62,7 @@ public static class ShellIntegration
 
     public static void UnregisterContextMenu()
     {
+        UnregisterOpenWith();
         foreach (var ext in VideoExtensions)
         {
             Registry.CurrentUser.DeleteSubKeyTree(KeyPath(ext, VerbOpen), false);

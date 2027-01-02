@@ -6,6 +6,7 @@
   <Grid Margin="10">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
@@ -21,7 +22,19 @@
       <TextBlock x:Name="GpuText" Margin="0,2,0,0" Foreground="Gray" TextWrapping="Wrap"/>
     </StackPanel>
 
-    <Grid Grid.Row="1">
+    <TabControl x:Name="MainTabs" Grid.Row="1" Margin="0,0,0,6" SelectionChanged="OnMainTabChanged">
+      <TabControl.Template>
+        <ControlTemplate TargetType="TabControl">
+          <TabPanel IsItemsHost="True"/>
+        </ControlTemplate>
+      </TabControl.Template>
+      <TabItem Header="Сжатие" FontSize="14" Padding="14,4"/>
+      <TabItem Header="Нарезка" FontSize="14" Padding="14,4"/>
+      <TabItem Header="Склейка" FontSize="14" Padding="14,4"/>
+      <TabItem Header="Кадрирование" FontSize="14" Padding="14,4"/>
+    </TabControl>
+
+    <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="330"/>
@@ -30,6 +43,9 @@
       <ListView x:Name="JobList" Grid.Column="0">
         <ListView.ContextMenu>
           <ContextMenu>
+            <MenuItem Header="Нарезать на клипы…" Click="OnCutMenu"/>
+            <MenuItem Header="Нарезать на клипы со сжатием…" Click="OnCutMenu"/>
+            <Separator/>
             <MenuItem Header="Сжать выбранные заново" Click="OnRerunSelected"/>
             <MenuItem Header="Показать результат в папке" Click="OnShowResult"/>
             <MenuItem Header="Убрать выбранные из списка" Click="OnRemoveSelected"/>
@@ -52,13 +68,14 @@
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
             <GridViewColumn Header="Осталось" Width="70" DisplayMemberBinding="{Binding EtaText}"/>
+            <GridViewColumn Header="Клипы" Width="110" DisplayMemberBinding="{Binding ClipsText}"/>
             <GridViewColumn Header="Оценка размера" Width="200" DisplayMemberBinding="{Binding EstimateText}"/>
             <GridViewColumn Header="Результат" Width="190" DisplayMemberBinding="{Binding ResultText}"/>
           </GridView>
         </ListView.View>
       </ListView>
 
-      <ScrollViewer Grid.Column="1" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto">
+      <ScrollViewer x:Name="ScrollSettings" Grid.Column="1" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="SettingsPanel">
           <GroupBox x:Name="GbProfile" Header="Профиль настроек" Padding="6">
             <StackPanel>
@@ -221,17 +238,53 @@
           </Expander>
         </StackPanel>
       </ScrollViewer>
+
+      <ScrollViewer x:Name="ScrollCut" Grid.Column="1" Margin="10,0,0,0" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+        <StackPanel>
+          <GroupBox Header="Нарезка на клипы" Padding="6">
+            <StackPanel>
+              <TextBlock TextWrapping="Wrap" Text="1. Добавьте файлы в список слева. 2. Выберите файл и нажмите кнопку ниже (или правой кнопкой по файлу). 3. В редакторе отметьте клипы. 4. Внизу нажмите «Применить» или «Применить со сжатием»."/>
+              <Button x:Name="BtnCutEditor" Content="Редактор нарезки для выбранного файла…" Padding="10,5" Margin="0,8,0,4" Click="OnOpenCutEditor"/>
+              <Button x:Name="BtnClearClips" Content="Убрать клипы у выбранных файлов" Padding="10,5" Click="OnClearClips"/>
+            </StackPanel>
+          </GroupBox>
+          <GroupBox Header="Без перекодирования" Padding="6" Margin="0,6,0,0">
+            <StackPanel>
+              <CheckBox x:Name="ChkCutSnap" Content="Привязывать границы к ключевым кадрам"/>
+              <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,4,0,0"
+                         Text="Без перекодирования разрезать можно только по ключевым кадрам: начало сдвинется к ближайшему предыдущему, конец к ближайшему следующему. Если отключить привязку, начало клипа может быть неточным и зависеть от плеера."/>
+            </StackPanel>
+          </GroupBox>
+          <GroupBox Header="Со сжатием" Padding="6" Margin="0,6,0,0">
+            <StackPanel>
+              <TextBlock x:Name="TxtCutCompress" TextWrapping="Wrap"/>
+              <TextBlock TextWrapping="Wrap" Foreground="Gray" FontSize="11" Margin="0,4,0,0"
+                         Text="Параметры сжатия берутся с вкладки «Сжатие». Границы клипов при этом точные, до 0,1 с."/>
+            </StackPanel>
+          </GroupBox>
+          <GroupBox Header="Результат" Padding="6" Margin="0,6,0,0">
+            <TextBlock TextWrapping="Wrap"
+                       Text="Каждый клип сохраняется отдельным файлом (имя_clip01, имя_clip02…) в папку из настроек результата на вкладке «Сжатие». Теги, координаты и имя файла оформляются по тем же настройкам метаданных."/>
+          </GroupBox>
+        </StackPanel>
+      </ScrollViewer>
+
+      <Border x:Name="PanPlaceholder" Grid.Column="1" Margin="10,0,0,0" Visibility="Collapsed" BorderBrush="LightGray" BorderThickness="1" Padding="12">
+        <TextBlock x:Name="TxtPlaceholder" TextWrapping="Wrap"/>
+      </Border>
     </Grid>
 
-    <DockPanel Grid.Row="2" Margin="0,8,0,0" LastChildFill="False">
+    <DockPanel Grid.Row="3" Margin="0,8,0,0" LastChildFill="False">
       <Button x:Name="BtnAdd" Content="Добавить файлы…" Padding="12,4" Click="OnAddFiles"/>
       <Button x:Name="BtnClear" Content="Очистить список" Padding="12,4" Margin="6,0,0,0" Click="OnClear"/>
       <Button x:Name="BtnEstimate" Content="Оценить размер" Padding="12,4" Margin="6,0,0,0" Click="OnEstimate"/>
       <Button x:Name="BtnCancel" DockPanel.Dock="Right" Content="Остановить" Padding="16,4" Margin="6,0,0,0" IsEnabled="False" Click="OnCancel"/>
       <Button x:Name="BtnStart" DockPanel.Dock="Right" Content="Сжать" Padding="24,4" FontWeight="Bold" Click="OnStart"/>
+      <Button x:Name="BtnCutApplyEnc" DockPanel.Dock="Right" Content="Применить со сжатием" Padding="18,4" Margin="6,0,0,0" Visibility="Collapsed" Click="OnCutApplyEnc"/>
+      <Button x:Name="BtnCutApply" DockPanel.Dock="Right" Content="Применить (без перекодирования)" Padding="18,4" FontWeight="Bold" Margin="6,0,0,0" Visibility="Collapsed" Click="OnCutApply"/>
     </DockPanel>
 
-    <DockPanel Grid.Row="3" Margin="0,8,0,0">
+    <DockPanel Grid.Row="4" Margin="0,8,0,0">
       <TextBlock x:Name="OverallText" DockPanel.Dock="Right" Margin="8,0,0,0" MinWidth="380" TextAlignment="Right" TextWrapping="Wrap"/>
       <ProgressBar x:Name="OverallBar" Minimum="0" Maximum="100" Height="14"/>
     </DockPanel>

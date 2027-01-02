@@ -27,11 +27,32 @@ public static class SettingsStore
             {
                 if (!File.Exists(p)) continue;
                 var s = JsonSerializer.Deserialize<EncodeSettings>(File.ReadAllText(p), Opt);
-                if (s != null) return s;
+                if (s != null) { MigrateUi(s); return s; }
             }
             catch { }
         }
         return new EncodeSettings();
+    }
+
+    /// <summary>Переносит состояние окна из прежнего ui.json в settings.json и удаляет старый файл.</summary>
+    static void MigrateUi(EncodeSettings s)
+    {
+        if (s.Ui != null) return;
+        try
+        {
+            foreach (var old in new[]
+            {
+                Path.Combine(AppDir, "ui.json"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ffmpeg-gui-win", "ui.json"),
+            })
+            {
+                if (!File.Exists(old)) continue;
+                var ui = JsonSerializer.Deserialize<UiState>(File.ReadAllText(old));
+                if (ui != null) s.Ui = ui;
+                File.Delete(old);
+            }
+        }
+        catch { }
     }
 
     public static void Save(EncodeSettings s)

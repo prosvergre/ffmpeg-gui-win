@@ -88,6 +88,24 @@ public static class CommandBuilder
         return a;
     }
 
+    /// <summary>Вырезает интервал: -ss перед входом (быстрый и точный поиск), -t перед форматом вывода.</summary>
+    public static void InsertRange(List<string> a, double start, double duration, bool copyStreams)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var i = a.IndexOf("-i");
+        a.Insert(i, start.ToString("0.###", inv));
+        a.Insert(i, "-ss");
+        var f = a.LastIndexOf("-f");
+        if (copyStreams)
+        {
+            a.Insert(f, "make_zero");
+            a.Insert(f, "-avoid_negative_ts");
+            f = a.LastIndexOf("-f");
+        }
+        a.Insert(f, duration.ToString("0.###", inv));
+        a.Insert(f, "-t");
+    }
+
     static void AddMetadata(List<string> a, MediaInfo info, EncodeSettings s)
     {
         var skip = s.Meta.OverriddenKeys();

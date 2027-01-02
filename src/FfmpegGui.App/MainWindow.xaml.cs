@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     bool _profileSuppress;
     bool _running, _restart, _uiReady, _stripBackup, _estimating;
     CancellationTokenSource? _estCts;
+    Operation? _forcedOp;
     double _smoothThroughput;
     Operation _prevOp = Operation.Compress;
 
@@ -327,6 +328,7 @@ public partial class MainWindow : Window
         BtnStart.IsEnabled = !_running && !_estimating;
         BtnCancel.IsEnabled = _running || _estimating;
         BtnEstimate.IsEnabled = !_running && !_estimating;
+        BtnCutApply.IsEnabled = BtnCutApplyEnc.IsEnabled = !_running && !_estimating;
         SettingsPanel.IsEnabled = !_running;
         BtnAdd.IsEnabled = true;
     }
@@ -351,7 +353,7 @@ public partial class MainWindow : Window
             foreach (var j in _jobs)
             {
                 if (j.State is JobState.Done or JobState.Failed or JobState.Cancelled) continue;
-                var dur = j.Info?.DurationSec ?? 0;
+                var dur = _s.Operation is Operation.Cut or Operation.CutEncode ? j.ClipSeconds : j.Info?.DurationSec ?? 0;
                 if (dur <= 0) continue;
                 remaining += dur * (1 - (j.State == JobState.Running ? j.Percent / 100 : 0));
                 if (j.State == JobState.Running && j.Speed > 0) throughput += j.Speed;
@@ -371,6 +373,79 @@ public partial class MainWindow : Window
         if (!string.IsNullOrEmpty(th)) text += "  ·  " + th;
         OverallText.Text = text;
     }
+
+    // ---------- вкладки и нарезка ----------
+
+    void OnMainTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady || !ReferenceEquals(e.OriginalSource, MainTabs)) return;
+        var i = MainTabs.SelectedIndex;
+        ScrollSettings.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ScrollCut.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PanPlaceholder.Visibility = i >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        BtnStart.Visibility = BtnEstimate.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
+        BtnCutApply.Visibility = BtnCutApplyEnc.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (i == 1) UpdateCutSummary();
+        if (i == 2)
+            TxtPlaceholder.Text = "Склейка (в разработке).\n\nПланируется склейка клипов без перекодирования (когда у роликов одинаковые параметры) и со сжатием с приведением к общему разрешению и формату кадра. Детали обсуждаем.";
+        if (i == 3)
+            TxtPlaceholder.Text = "Кадрирование (в разработке).\n\nПланируется рамка выделения прямо на видео с сохранением заданного или исходного соотношения сторон.";
+    }
+
+    void UpdateCutSummary()
+    {
+        ReadFromUi();
+        var eng = _s.Mode == EncodeMode.Cpu ? "CPU" : _s.Mode == EncodeMode.Gpu ? "GPU" : "CPU + GPU";
+        var codec = _s.Codec == VideoCodec.H264 ? "H.264" : "H.265";
+        TxtCutCompress.Text = $"Движок: {eng}; кодек: {codec}; качество CPU {_s.Quality}, GPU {_s.GpuQuality}; пресет {_s.CpuPreset}.";
+    }
+
+    void OnCutMenu(object sender, RoutedEventArgs e)
+    {
+        MainTabs.SelectedIndex = 1;
+        OnOpenCutEditor(sender, e);
+    }
+
+    async void OnOpenCutEditor(object sender, RoutedEventArgs e)
+    {
+        if (_ff == null)
+        {
+            MessageBox.Show(this, "ffmpeg не найден. Нажмите «Скачать ffmpeg».", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var job = JobList.SelectedItems.OfType<JobItem>().FirstOrDefault() ?? (_jobs.Count == 1 ? _jobs[0] : null);
+        if (job == null)
+        {
+            MessageBox.Show(this, "Выберите файл в списке.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (job.State == JobState.Running) return;
+        if (job.Info == null) await ProbeAsync(job);
+        var w = new CutWindow(job, _ff) { Owner = this };
+        w.ShowDialog();
+    }
+
+    void OnClearClips(object sender, RoutedEventArgs e)
+    {
+        foreach (var j in JobList.SelectedItems.OfType<JobItem>()) j.SetClips(Array.Empty<ClipRange>());
+    }
+
+    async Task ApplyCutAsync(Operation op)
+    {
+        if (!_jobs.Any(j => j.Clips.Count > 0))
+        {
+            MessageBox.Show(this, "Сначала задайте клипы: выберите файл и откройте редактор нарезки.", Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        foreach (var j in _jobs.Where(j => j.Clips.Count > 0 && j.State != JobState.Running && j.State != JobState.Pending)) Reset(j);
+        _forcedOp = op;
+        try { await RunPendingAsync(); }
+        finally { _forcedOp = null; }
+    }
+
+    async void OnCutApply(object sender, RoutedEventArgs e) => await ApplyCutAsync(Operation.Cut);
+
+    async void OnCutApplyEnc(object sender, RoutedEventArgs e) => await ApplyCutAsync(Operation.CutEncode);
 
     // ---------- оценка размера ----------
 
@@ -524,8 +599,8 @@ public partial class MainWindow : Window
 
     void RestoreWindowState()
     {
-        var ui = UiStateStore.Load();
-        if (!ui.Valid || ui.Width < 500 || ui.Height < 350) return;
+        var ui = _s.Ui;
+        if (ui == null || !ui.Valid || ui.Width < 500 || ui.Height < 350) return;
         var vl = SystemParameters.VirtualScreenLeft;
         var vt = SystemParameters.VirtualScreenTop;
         var vw = SystemParameters.VirtualScreenWidth;
@@ -546,7 +621,7 @@ public partial class MainWindow : Window
     {
         var b = RestoreBounds;
         if (b.IsEmpty) return;
-        UiStateStore.Save(new UiState
+        _s.Ui = new UiState
         {
             Valid = true,
             Left = b.Left,
@@ -554,7 +629,7 @@ public partial class MainWindow : Window
             Width = b.Width,
             Height = b.Height,
             Maximized = WindowState == WindowState.Maximized,
-        });
+        };
     }
 
     // ---------- настройки <-> UI ----------
@@ -599,6 +674,7 @@ public partial class MainWindow : Window
         TbSuffix.Text = _s.Suffix;
         ChkShift.IsChecked = _s.ShiftFileTimes;
         ChkLowPriority.IsChecked = _s.LowPriority;
+        ChkCutSnap.IsChecked = _s.CutSnapToKeyframes;
         UpdateMetaSummary();
         var cores = Math.Min(Environment.ProcessorCount, 64);
         SlMaxCores.Maximum = SlMinCores.Maximum = cores;
@@ -823,6 +899,10 @@ public partial class MainWindow : Window
         Tip(ChkNameBitrate, Tips.NameBitrate);
         Tip(ChkNameParams, Tips.NameParams);
         Tip(BtnMetaEditor, Tips.MetaEditor);
+        Tip(BtnCutEditor, Tips.CutEditor);
+        Tip(ChkCutSnap, Tips.CutSnap);
+        Tip(BtnCutApply, Tips.CutApply);
+        Tip(BtnCutApplyEnc, Tips.CutApplyEnc);
         Tip(BtnEstimate, Tips.Estimate);
         Tip(BtnExif, Tips.Exif);
         Tip(ChkThermal, Tips.Thermal);
@@ -869,7 +949,8 @@ public partial class MainWindow : Window
         _s.NameCodec = ChkNameCodec.IsChecked == true;
         _s.NameBitrate = ChkNameBitrate.IsChecked == true;
         _s.NameParams = ChkNameParams.IsChecked == true;
-        _s.Operation = CurrentOperation();
+        _s.Operation = _forcedOp ?? CurrentOperation();
+        _s.CutSnapToKeyframes = ChkCutSnap.IsChecked == true;
         _s.StripEnabled = _s.Operation == Operation.StripOnly ? _stripBackup : ChkStrip.IsChecked == true;
         _s.LowPriority = ChkLowPriority.IsChecked == true;
         _s.ThermalEnabled = ChkThermal.IsChecked == true;
@@ -911,7 +992,7 @@ public partial class MainWindow : Window
 
     void OnRegister(object sender, RoutedEventArgs e) =>
         Shell(() => ShellIntegration.RegisterContextMenu(ExePath),
-            "Пункты добавлены в контекстное меню видеофайлов (в Windows 11 — «Показать дополнительные параметры»).\nЕсли переместите программу — зарегистрируйте заново.");
+            "Пункты добавлены в контекстное меню видеофайлов (в Windows 11 — «Показать дополнительные параметры») и в список «Открыть с помощью».\nЕсли переместите программу — зарегистрируйте заново.");
 
     void OnUnregister(object sender, RoutedEventArgs e) =>
         Shell(ShellIntegration.UnregisterContextMenu, "Пункты контекстного меню удалены.");
